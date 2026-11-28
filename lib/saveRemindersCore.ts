@@ -460,6 +460,12 @@ export type RestoreReminderOccurrenceInput = {
  * Undo a Daily tick: keep today's occurrence visible and leave a repeating
  * series on its next fire. Does not invent a new time or drop the repeat rule.
  */
+function sameInstant(a: string, b: string): boolean {
+  const left = Date.parse(a)
+  const right = Date.parse(b)
+  return Number.isFinite(left) && left === right
+}
+
 export function restoreReminderOccurrenceInStore(
   store: SaveReminderStore,
   input: RestoreReminderOccurrenceInput,
@@ -489,7 +495,7 @@ export function restoreReminderOccurrenceInStore(
     eventEndAt: existing?.eventEndAt ?? fromHistory?.eventEndAt ?? null,
     fireAt: snapFire,
     leadMinutes,
-    firedAt: snapFire,
+    firedAt: null,
     calendarId: existing?.calendarId ?? fromHistory?.calendarId ?? null,
     calendarEventId: existing?.calendarEventId ?? fromHistory?.calendarEventId ?? null,
     repeat,
@@ -497,51 +503,15 @@ export function restoreReminderOccurrenceInStore(
     localOnly: existing?.localOnly ?? fromHistory?.localOnly,
   }
 
-  let history = store.history
-  const hasSnap = history.some(row => row.id === id && row.fireAt === snapFire)
-  if (!hasSnap) history = [{ ...base, firedAt: snapFire, updatedAt }, ...history]
+  // Drop the archived completion entry for this exact occurrence so
+  // Notifications -> Completed and hydrateSaveReminderStore don't keep it
+  // marked done while restoring it back into Upcoming.
+  const history = store.history.filter(
+    row => !(row.id === id && (sameInstant(row.fireAt, snapFire) || sameInstant(row.eventAt, snapEvent))),
+  )
 
   const upcoming = { ...store.upcoming }
-  const snapMs = Date.parse(snapFire)
-
-  if (repeat) {
-    const existingFire = existing ? Date.parse(existing.fireAt) : NaN
-    if (
-      existing
-      && existing.repeat
-      && Number.isFinite(existingFire)
-      && Number.isFinite(snapMs)
-      && existingFire > snapMs
-    ) {
-      upcoming[id] = { ...existing, title, repeat, leadMinutes, firedAt: null, updatedAt }
-    } else {
-      const times = nextFutureReminderTimes({
-        eventAt: new Date(snapEvent),
-        leadMinutes,
-        repeat,
-        now: new Date(now),
-      })
-      if (times) {
-        upcoming[id] = {
-          ...base,
-          eventAt: times.eventAt.toISOString(),
-          fireAt: times.fireAt.toISOString(),
-          firedAt: null,
-          repeat,
-          updatedAt,
-        }
-      } else {
-        upcoming[id] = { ...base, firedAt: null, repeat, updatedAt }
-      }
-    }
-  } else {
-    const fireMs = Date.parse(snapFire)
-    if (Number.isFinite(fireMs) && fireMs > now) {
-      upcoming[id] = { ...base, firedAt: null, repeat: null, updatedAt }
-    } else if (existing && !existing.repeat) {
-      delete upcoming[id]
-    }
-  }
+  upcoming[id] = base
 
   return hydrateSaveReminderStore(withHistoryMeta(store, { upcoming, history }), now)
 }

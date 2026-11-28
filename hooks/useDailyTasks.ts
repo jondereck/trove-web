@@ -34,7 +34,7 @@ import {
   restoreReminderOccurrenceInStore,
   type StoredSaveReminder,
 } from '@/lib/saveRemindersCore'
-import { upsertCloudReminder } from '@/lib/reminderCloud'
+import { softDeleteCloudReminder, upsertCloudReminder } from '@/lib/reminderCloud'
 import { setGuestSessionUserId } from '@/lib/guestImportGate'
 import { loadReminderStore, saveReminderStore } from '@/lib/reminderStore'
 import {
@@ -295,6 +295,18 @@ export function useDailyTasks() {
             : markReminderFiredInStore(store, row.id, row.fireAt || new Date().toISOString())
       saveReminderStore(nextStore)
       invalidateUpcomingReminderIndex()
+      if (getSessionMode() === 'cloud') {
+        const supabase = createClient()
+        const { data } = await supabase.auth.getUser()
+        if (data.user?.id) {
+          const updated = nextStore.upcoming[row.id]
+          if (updated) {
+            await upsertCloudReminder(supabase, data.user.id, updated).catch(() => {})
+          } else if (live) {
+            await softDeleteCloudReminder(supabase, data.user.id, live).catch(() => {})
+          }
+        }
+      }
       await applyLocal(s =>
         completeReminderTask(s, {
           reminderId: row.id,
