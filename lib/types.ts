@@ -2,6 +2,15 @@ export type SaveType = 'link' | 'image' | 'video' | 'note' | 'tracker'
 
 export type TrackerTimeUnit = 'day' | 'week' | 'month' | 'year'
 
+export type TrackerType =
+  | 'usage'
+  | 'warranty'
+  | 'renewal'
+  | 'expiration'
+  | 'maintenance'
+  | 'routine'
+  | 'custom'
+
 export interface TrackerMetric {
   label: string
   unit: string
@@ -10,10 +19,21 @@ export interface TrackerMetric {
 export type TrackerRule =
   | {
       kind: 'interval'
-      time?: { every: number; unit: TrackerTimeUnit }
+      time?: {
+        every: number
+        unit: TrackerTimeUnit
+        weekday?: number
+        monthDay?: number
+        anchorAt?: string
+        scheduleMode?: 'from_done' | 'fixed'
+        nextDueAt?: string
+      }
       metric?: { every: number }
       combine?: 'first' | 'all'
+      leadDays?: number
+      leadMinutes?: number
       autoLog?: boolean
+      endsAfter?: number
     }
   | { kind: 'deadline'; dueAt: string; leadDays?: number }
 
@@ -26,9 +46,14 @@ export interface TrackerRecord {
 }
 
 export interface TrackerData {
+  type?: TrackerType
   metric?: TrackerMetric
   rule?: TrackerRule
   calendarView?: boolean
+  reminderEnabled?: boolean
+  addToCalendar?: boolean
+  reminderHour?: number
+  reminderMinute?: number
   records: TrackerRecord[]
 }
 

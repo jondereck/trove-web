@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import {
   ArrowLeft,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   LayoutGrid,
@@ -23,6 +24,7 @@ import type { TrackerRecord } from '@/lib/types'
 import {
   computeNextDue,
   computeRecordGapStats,
+  computeRoutineStats,
   createQuickRecord,
   formatCadenceValue,
   formatCombineNote,
@@ -32,7 +34,9 @@ import {
   formatMetricValue,
   formatRecordLabel,
   relativeDayBadge,
+  removeRecord,
   sortRecords,
+  trackerTypeLabel,
   upsertRecord,
 } from '@/lib/tracker'
 import styles from './TrackerDetailPage.module.css'
@@ -88,6 +92,7 @@ export default function TrackerDetailPage({ id }: Props) {
   const [editingRecord, setEditingRecord] = useState<TrackerRecord | null>(null)
   const [draft, setDraft] = useState<RecordDraft>(() => toDraft())
   const [showAllRecords, setShowAllRecords] = useState(false)
+  const [routineUndoId, setRoutineUndoId] = useState<string | null>(null)
 
   const save = detail.save
   const data = detail.data
@@ -106,29 +111,49 @@ export default function TrackerDetailPage({ id }: Props) {
   const cadenceValue = formatCadenceValue(data.rule, data.metric)
   const combineNote = formatCombineNote(data.rule)
   const gaps = useMemo(() => computeRecordGapStats(data), [data])
+  const routineStats = useMemo(
+    () => (data.type === 'routine' ? computeRoutineStats(data, now) : null),
+    [data, now],
+  )
   const dayBadge = next?.dueAt ? relativeDayBadge(next.dueAt, now) : null
 
-  const metricPrimary = data.metric
-    ? (() => {
-        const curr = records[0]
-        if (curr && typeof curr.metricValue === 'number') {
-          return formatMetricValue(curr.metricValue, data.metric.unit)
-        }
-        return data.metric.label || data.metric.unit || '—'
-      })()
-    : '—'
-  const metricSub = data.metric?.label
-    ? data.metric.unit
-    : data.metric
-      ? 'Metric'
-      : 'Not set'
+  const metricPrimary =
+    routineStats != null
+      ? routineStats.onTimeRate != null
+        ? `${routineStats.onTimeRate}%`
+        : '—'
+      : data.metric
+        ? (() => {
+            const curr = records[0]
+            if (curr && typeof curr.metricValue === 'number') {
+              return formatMetricValue(curr.metricValue, data.metric.unit)
+            }
+            return data.metric.label || data.metric.unit || '—'
+          })()
+        : '—'
+  const metricLabel = routineStats != null ? 'On-time rate' : 'Metric'
+  const metricSub =
+    routineStats != null
+      ? routineStats.onTimeRate != null
+        ? 'within cycle target'
+        : 'Need 2+ completions'
+      : data.metric?.label
+        ? data.metric.unit
+        : data.metric
+          ? 'Metric'
+          : 'Not set'
 
   const rulePrimary = cadenceValue ? `Every ${cadenceValue}` : data.rule?.kind === 'deadline' ? 'Deadline' : '—'
-  const ruleSub = data.rule
-    ? data.rule.kind === 'deadline'
-      ? 'One-time'
-      : `Recurring · ${combineNote === 'both must pass' ? 'Both' : 'Whichever first'}`
-    : 'Not set'
+  const ruleSub =
+    data.rule?.kind === 'interval' && data.type === 'routine'
+      ? data.rule.time?.scheduleMode === 'fixed'
+        ? 'Fixed schedule'
+        : 'From done date'
+      : data.rule
+        ? data.rule.kind === 'deadline'
+          ? 'One-time'
+          : `Recurring · ${combineNote === 'both must pass' ? 'Both' : 'Whichever first'}`
+        : 'Not set'
 
   const nextPrimary = next?.dueAt
     ? formatDateWithWeekday(next.dueAt)
@@ -137,7 +162,19 @@ export default function TrackerDetailPage({ id }: Props) {
       : '—'
 
   const streakPrimary =
-    gaps.sincePreviousMs != null ? formatElapsedDuration(gaps.sincePreviousMs) : '—'
+    routineStats != null
+      ? `${routineStats.streak} ${routineStats.streak === 1 ? 'cycle' : 'cycles'}`
+      : gaps.sincePreviousMs != null
+        ? formatElapsedDuration(gaps.sincePreviousMs)
+        : '—'
+  const streakSub =
+    routineStats != null
+      ? routineStats.lastDoneAt
+        ? `Last done ${formatDate(routineStats.lastDoneAt)}`
+        : 'Not done yet'
+      : gaps.sincePreviousMs != null
+        ? 'since previous'
+        : 'Need 2+ records'
 
   if (detail.loading) {
     return (
@@ -205,7 +242,17 @@ export default function TrackerDetailPage({ id }: Props) {
   }
 
   const handleQuickLog = () => {
-    void detail.persistData(upsertRecord(data, createQuickRecord(data)))
+    const quick = createQuickRecord(data)
+    if (data.type === 'routine') quick.label = 'Done'
+    void detail.persistData(upsertRecord(data, quick))
+    if (data.type === 'routine') setRoutineUndoId(quick.id)
+  }
+
+  const handleUndoRoutine = () => {
+    if (!routineUndoId) return
+    const target = routineUndoId
+    setRoutineUndoId(null)
+    void detail.persistData(removeRecord(data, target))
   }
 
   return (
@@ -249,6 +296,7 @@ export default function TrackerDetailPage({ id }: Props) {
 
         <div className={styles.metaRow}>
           <span className={styles.typeBadge}>TRACKER</span>
+          {data.type ? <span className={styles.subTypeBadge}>{trackerTypeLabel(data.type)}</span> : null}
           {data.rule?.kind === 'interval' && data.rule.autoLog ? (
             <span className={styles.autoLogBadge}>
               <Repeat size={12} />
@@ -322,7 +370,7 @@ export default function TrackerDetailPage({ id }: Props) {
           <div className={styles.setupGrid}>
             <div className={styles.setupCell}>
               <p className={styles.setupValue}>{metricPrimary}</p>
-              <p className={styles.setupKey}>Metric</p>
+              <p className={styles.setupKey}>{metricLabel}</p>
               <p className={styles.setupSub}>{metricSub}</p>
             </div>
             <div className={styles.setupCell}>
@@ -338,15 +386,29 @@ export default function TrackerDetailPage({ id }: Props) {
               <p className={styles.setupKey}>Next expected</p>
             </div>
             <div className={styles.setupCell}>
-              <p className={`${styles.setupValue} ${gaps.sincePreviousMs != null ? styles.setupAccent : ''}`}>
+              <p className={`${styles.setupValue} ${gaps.sincePreviousMs != null || (routineStats?.streak ?? 0) > 0 ? styles.setupAccent : ''}`}>
                 {streakPrimary}
               </p>
               <p className={styles.setupKey}>Streak</p>
-              <p className={styles.setupSub}>
-                {gaps.sincePreviousMs != null ? 'since previous' : 'Need 2+ records'}
-              </p>
+              <p className={styles.setupSub}>{streakSub}</p>
             </div>
           </div>
+          {data.type === 'routine' && detail.canEdit ? (
+            <div className={styles.routineBar}>
+              <button type="button" className={styles.routineDoneBtn} onClick={handleQuickLog}>
+                <CheckCircle2 size={16} strokeWidth={2} />
+                Mark done today
+              </button>
+              <button type="button" className={styles.routinePickBtn} onClick={openAddRecord}>
+                Pick past date
+              </button>
+              {routineUndoId ? (
+                <button type="button" className={styles.routineUndoBtn} onClick={handleUndoRoutine}>
+                  Undo last done
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </section>
 
         <div className={styles.columns}>

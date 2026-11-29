@@ -418,6 +418,58 @@
   color: var(--trove-text-sub);
 }
 
+.subTypeBadge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--trove-card);
+  border: 1px solid var(--trove-border);
+  color: var(--trove-text-sub);
+}
+
+.routineBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--trove-border);
+}
+
+.routineDoneBtn,
+.routinePickBtn,
+.routineUndoBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.routineDoneBtn {
+  border: 0;
+  background: var(--trove-accent);
+  color: var(--trove-on-accent);
+}
+
+.routinePickBtn {
+  border: 1px solid var(--trove-border);
+  background: var(--trove-bg);
+  color: var(--trove-text);
+}
+
+.routineUndoBtn {
+  border: 1px solid var(--trove-accent-border);
+  background: var(--trove-accent-soft);
+  color: var(--trove-accent);
+}
+
 .recordNote {
   margin-top: 4px;
   font-size: 13px;

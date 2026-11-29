@@ -29,6 +29,11 @@ import {
   upsertRecord,
   computeRecordGapStats,
   relativeDayBadge,
+  computeRoutineStats,
+  emptyTrackerData,
+  normalizeTrackerData,
+  trackerTypeLabel,
+  nextDueFromIntervalTime,
 } from './tracker'
 
 const now = new Date(2026, 7, 22, 9, 0, 0) // Aug 22, 2026
@@ -384,5 +389,81 @@ describe('computeRecordGapStats', () => {
     assert.equal(relativeDayBadge(new Date(2026, 8, 1, 18, 0, 0).toISOString(), base), 'Today')
     assert.equal(relativeDayBadge(new Date(2026, 8, 2, 9, 0, 0).toISOString(), base), 'Tomorrow')
     assert.equal(relativeDayBadge(new Date(2026, 8, 5, 9, 0, 0).toISOString(), base), null)
+  })
+
+  it('routine defaults to from_done, supports fixed schedule and anchorAt before first log', () => {
+    const anchor = new Date(2026, 10, 1, 9, 0, 0)
+    const beforeLog = {
+      ...emptyTrackerData('routine'),
+      rule: {
+        kind: 'interval' as const,
+        time: {
+          every: 7,
+          unit: 'day' as const,
+          anchorAt: anchor.toISOString(),
+          scheduleMode: 'fixed' as const,
+        },
+      },
+      records: [],
+    }
+    const dueBefore = computeNextDue(beforeLog, new Date(2026, 10, 2, 12, 0, 0))
+    assert.ok(dueBefore)
+    assert.equal(new Date(dueBefore.dueAt!).getMonth(), 10)
+    assert.equal(new Date(dueBefore.dueAt!).getDate(), 1)
+
+    const fixedLateDone = {
+      ...beforeLog,
+      records: [{ id: 'r1', at: new Date(2026, 10, 10, 14, 0, 0).toISOString(), label: 'Done' }],
+    }
+    const fixedNext = computeNextDue(fixedLateDone, new Date(2026, 10, 10, 15, 0, 0))
+    assert.ok(fixedNext)
+    assert.equal(new Date(fixedNext.dueAt!).getDate(), 15)
+
+    const fromDone = {
+      ...fixedLateDone,
+      rule: {
+        kind: 'interval' as const,
+        time: { ...beforeLog.rule.time, scheduleMode: 'from_done' as const },
+      },
+    }
+    const fromDoneNext = computeNextDue(fromDone, new Date(2026, 10, 10, 15, 0, 0))
+    assert.ok(fromDoneNext)
+    assert.equal(new Date(fromDoneNext.dueAt!).getDate(), 17)
+  })
+
+  it('nextDueFromIntervalTime clamps monthly monthDay=31 in shorter months', () => {
+    const dueFeb = nextDueFromIntervalTime(new Date(2026, 0, 31, 9, 0, 0), {
+      every: 1,
+      unit: 'month',
+      monthDay: 31,
+    })
+    assert.equal(dueFeb.getMonth(), 1)
+    assert.equal(dueFeb.getDate(), 28)
+  })
+
+  it('computeRoutineStats calculates streak and on-time rate and normalizes routine metadata', () => {
+    const data = normalizeTrackerData({
+      version: 1,
+      type: 'routine',
+      reminderEnabled: false,
+      rule: {
+        kind: 'interval',
+        leadDays: 1,
+        time: { every: 7, unit: 'day', scheduleMode: 'from_done' },
+      },
+      records: [
+        { id: '1', at: '2026-11-01T09:00:00.000Z', label: 'Done' },
+        { id: '2', at: '2026-11-07T09:00:00.000Z', label: 'Done' },
+        { id: '3', at: '2026-11-20T09:00:00.000Z', label: 'Done' },
+      ],
+    })
+    assert.ok(data)
+    assert.equal(data.type, 'routine')
+    assert.equal(data.reminderEnabled, false)
+    assert.equal(trackerTypeLabel(data.type), 'ROUTINE')
+    const stats = computeRoutineStats(data, new Date('2026-11-21T09:00:00.000Z'))
+    assert.equal(stats.completedCount, 3)
+    assert.equal(stats.streak, 1)
+    assert.equal(stats.onTimeRate, 50)
   })
 })

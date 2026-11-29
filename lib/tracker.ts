@@ -13,7 +13,9 @@ import type {
   TrackerRecord,
   TrackerRule,
   TrackerTimeUnit,
+  TrackerType,
 } from './types'
+import { nextReminderOccurrence } from './reminderRepeat'
 
 export type TrackerStatus = 'on_track' | 'due_soon' | 'overdue' | 'active' | 'expired'
 
@@ -38,11 +40,20 @@ export const TRACKER_DUE_SOON_DAYS = 7
 const DAY_MS = 86_400_000
 
 const TIME_UNITS: TrackerTimeUnit[] = ['day', 'week', 'month', 'year']
+const TRACKER_TYPES: TrackerType[] = [
+  'usage',
+  'warranty',
+  'renewal',
+  'expiration',
+  'maintenance',
+  'routine',
+  'custom',
+]
 
 // ── JSON bridge ────────────────────────────────────────────────────────────────
 
-export function emptyTrackerData(): TrackerData {
-  return { records: [] }
+export function emptyTrackerData(type?: TrackerType): TrackerData {
+  return type ? { type, records: [] } : { records: [] }
 }
 
 /**
@@ -129,6 +140,19 @@ export function serializeTrackerContent(data: TrackerData): string {
   return JSON.stringify(normalizeTrackerData(data))
 }
 
+export function normalizeTrackerType(value: unknown): TrackerType | undefined {
+  if (typeof value === 'string' && TRACKER_TYPES.includes(value as TrackerType)) {
+    return value as TrackerType
+  }
+  return undefined
+}
+
+export function trackerTypeLabel(type: TrackerType | undefined): string {
+  const id = type ?? 'maintenance'
+  if (id === 'renewal') return 'SUBSCRIPTION'
+  return id.toUpperCase()
+}
+
 export function normalizeTrackerData(value: unknown): TrackerData {
   const row = (value && typeof value === 'object' ? value : {}) as Partial<TrackerData>
   const records = Array.isArray(row.records)
@@ -136,10 +160,16 @@ export function normalizeTrackerData(value: unknown): TrackerData {
         .map(normalizeRecord)
         .filter((r): r is TrackerRecord => r !== null)
     : []
+  const type = normalizeTrackerType(row.type)
   return {
+    ...(type ? { type } : {}),
     metric: normalizeMetric(row.metric),
     rule: normalizeRule(row.rule),
     ...(row.calendarView === true ? { calendarView: true } : {}),
+    ...(row.reminderEnabled === false ? { reminderEnabled: false } : {}),
+    ...(typeof row.addToCalendar === 'boolean' ? { addToCalendar: row.addToCalendar } : {}),
+    ...(typeof row.reminderHour === 'number' ? { reminderHour: row.reminderHour } : {}),
+    ...(typeof row.reminderMinute === 'number' ? { reminderMinute: row.reminderMinute } : {}),
     records: sortRecords(records),
   }
 }
@@ -167,25 +197,94 @@ function normalizeRule(value: unknown): TrackerRule | undefined {
     const metric = normalizeIntervalMetric(row.metric)
     if (!time && !metric) return undefined
     const combine = row.combine === 'all' ? 'all' : 'first'
+    const leadDays = toNonNegativeInt(row.leadDays)
+    const leadMinutes = toNonNegativeInt(row.leadMinutes)
     const autoLog = Boolean(row.autoLog)
+    const endsAfter = toPositiveInt(row.endsAfter)
     return {
       kind: 'interval',
       ...(time ? { time } : {}),
       ...(metric ? { metric } : {}),
       combine,
+      ...(leadDays != null && leadDays > 0 ? { leadDays } : {}),
+      ...(leadMinutes != null && leadMinutes > 0 ? { leadMinutes } : {}),
       ...(autoLog ? { autoLog: true } : {}),
+      ...(endsAfter != null ? { endsAfter } : {}),
     }
   }
   return undefined
 }
 
-function normalizeIntervalTime(value: unknown): { every: number; unit: TrackerTimeUnit } | undefined {
+export type TrackerIntervalTime = {
+  every: number
+  unit: TrackerTimeUnit
+  weekday?: number
+  monthDay?: number
+  anchorAt?: string
+  scheduleMode?: 'from_done' | 'fixed'
+  nextDueAt?: string
+}
+
+function normalizeIntervalTime(value: unknown): TrackerIntervalTime | undefined {
   if (!value || typeof value !== 'object') return undefined
   const row = value as Record<string, unknown>
   const every = toPositiveInt(row.every)
   const unit = TIME_UNITS.includes(row.unit as TrackerTimeUnit) ? (row.unit as TrackerTimeUnit) : undefined
   if (!every || !unit) return undefined
-  return { every, unit }
+  const weekdayRaw = row.weekday
+  const weekday =
+    typeof weekdayRaw === 'number' && Number.isInteger(weekdayRaw) && weekdayRaw >= 0 && weekdayRaw <= 6
+      ? weekdayRaw
+      : undefined
+  const monthDayRaw = toPositiveInt(row.monthDay)
+  const monthDay =
+    monthDayRaw != null && monthDayRaw >= 1 && monthDayRaw <= 31
+      ? monthDayRaw
+      : undefined
+  const anchorRaw = row.anchorAt
+  const anchorAt =
+    typeof anchorRaw === 'string' && anchorRaw && !Number.isNaN(Date.parse(anchorRaw))
+      ? new Date(anchorRaw).toISOString()
+      : undefined
+  const scheduleMode = row.scheduleMode === 'fixed'
+    ? 'fixed'
+    : row.scheduleMode === 'from_done'
+      ? 'from_done'
+      : undefined
+  const nextDueRaw = row.nextDueAt
+  const nextDueAt =
+    typeof nextDueRaw === 'string' && nextDueRaw && !Number.isNaN(Date.parse(nextDueRaw))
+      ? new Date(nextDueRaw).toISOString()
+      : undefined
+  const time: TrackerIntervalTime = weekday != null && unit === 'week'
+    ? { every, unit, weekday }
+    : { every, unit }
+  if (monthDay != null && unit === 'month') time.monthDay = monthDay
+  if (anchorAt) time.anchorAt = anchorAt
+  if (scheduleMode) time.scheduleMode = scheduleMode
+  if (nextDueAt) time.nextDueAt = nextDueAt
+  return time
+}
+
+/** Next date-based due from the last record (or anchor), honoring weekday/monthDay + interval. */
+export function nextDueFromIntervalTime(anchor: Date, time: TrackerIntervalTime): Date {
+  if (time.unit === 'week' && typeof time.weekday === 'number') {
+    return nextReminderOccurrence(anchor, {
+      frequency: 'weekly',
+      interval: time.every,
+      weekdays: [time.weekday],
+    })
+  }
+  if (time.unit === 'month' && typeof time.monthDay === 'number') {
+    const targetDay = Math.max(1, Math.min(31, Math.floor(time.monthDay)))
+    const next = new Date(anchor.getTime())
+    const n = Math.max(1, Math.floor(time.every))
+    next.setDate(1)
+    next.setMonth(next.getMonth() + n)
+    next.setDate(Math.min(targetDay, daysInMonth(next.getFullYear(), next.getMonth())))
+    return next
+  }
+  return addTimeInterval(anchor, time.every, time.unit)
 }
 
 function normalizeIntervalMetric(value: unknown): { every: number } | undefined {
@@ -226,7 +325,17 @@ export function previousRecord(data: TrackerData): TrackerRecord | null {
 
 export function upsertRecord(data: TrackerData, record: TrackerRecord): TrackerData {
   const rest = data.records.filter(r => r.id !== record.id)
-  return { ...data, records: sortRecords([record, ...rest]) }
+  const records = sortRecords([record, ...rest])
+  let rule = data.rule
+  if (rule?.kind === 'interval' && rule.time?.nextDueAt) {
+    const due = Date.parse(rule.time.nextDueAt)
+    const newest = Date.parse(records[0]?.at ?? '')
+    if (Number.isFinite(due) && Number.isFinite(newest) && newest >= due - 12 * 3_600_000) {
+      const { nextDueAt: _cleared, ...time } = rule.time
+      rule = { ...rule, time }
+    }
+  }
+  return { ...data, records, ...(rule ? { rule } : {}) }
 }
 
 export function removeRecord(data: TrackerData, id: string): TrackerData {
@@ -262,16 +371,105 @@ export function computeNextDue(data: TrackerData, _now: Date = new Date()): Trac
     return { dueAt: rule.dueAt, combine: 'first' }
   }
   const anchor = currentRecord(data)
-  if (!anchor) return null
+  if (!anchor) {
+    if (rule.time?.anchorAt && Number.isFinite(Date.parse(rule.time.anchorAt))) {
+      return { dueAt: rule.time.anchorAt, combine: rule.combine ?? 'first' }
+    }
+    return null
+  }
   const result: TrackerNextDue = { combine: rule.combine ?? 'first' }
   if (rule.time) {
-    result.dueAt = addTimeInterval(new Date(anchor.at), rule.time.every, rule.time.unit).toISOString()
+    const chosen = rule.time.nextDueAt ? Date.parse(rule.time.nextDueAt) : NaN
+    if (Number.isFinite(chosen)) {
+      result.dueAt = new Date(chosen).toISOString()
+    } else if (
+      rule.time.scheduleMode === 'fixed'
+      && rule.time.anchorAt
+      && Number.isFinite(Date.parse(rule.time.anchorAt))
+    ) {
+      const doneMs = Date.parse(anchor.at)
+      let cursor = new Date(rule.time.anchorAt)
+      for (let i = 0; i < 500 && cursor.getTime() <= doneMs; i += 1) {
+        cursor = nextDueFromIntervalTime(cursor, rule.time)
+      }
+      result.dueAt = cursor.toISOString()
+    } else {
+      result.dueAt = nextDueFromIntervalTime(new Date(anchor.at), rule.time).toISOString()
+    }
   }
   if (rule.metric && data.metric && typeof anchor.metricValue === 'number') {
     result.dueMetric = anchor.metricValue + rule.metric.every
   }
   if (result.dueAt == null && result.dueMetric == null) return null
   return result
+}
+
+export interface RoutineStats {
+  streak: number
+  onTimeRate: number | null
+  completedCount: number
+  lastDoneAt: string | null
+}
+
+/**
+ * Computes consecutive on-time cycle streak & on-time rate for interval trackers (e.g. routines).
+ * Allows a 1-day calendar grace window for month-end clamping & flexible timing.
+ */
+export function computeRoutineStats(data: TrackerData, now: Date = new Date()): RoutineStats {
+  const asc = [...data.records].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  if (asc.length === 0) {
+    return { streak: 0, onTimeRate: null, completedCount: 0, lastDoneAt: null }
+  }
+  const lastDoneAt = asc[asc.length - 1]!.at
+  const time = data.rule?.kind === 'interval' ? data.rule.time : undefined
+  if (!time) {
+    return { streak: asc.length, onTimeRate: null, completedCount: asc.length, lastDoneAt }
+  }
+
+  const graceMs = DAY_MS
+  const checks: boolean[] = []
+  if (time.anchorAt && Number.isFinite(Date.parse(time.anchorAt))) {
+    const firstMs = Date.parse(asc[0]!.at)
+    const firstDueMs = Date.parse(time.anchorAt)
+    checks.push(firstMs <= firstDueMs + graceMs)
+  }
+  for (let i = 1; i < asc.length; i += 1) {
+    const prevDate = new Date(asc[i - 1]!.at)
+    const currMs = Date.parse(asc[i]!.at)
+    const expected = nextDueFromIntervalTime(prevDate, time).getTime()
+    checks.push(currMs <= expected + graceMs)
+  }
+
+  let streak = 0
+  if (checks.length === 0) {
+    streak = asc.length
+  } else {
+    for (let i = checks.length - 1; i >= 0; i -= 1) {
+      if (!checks[i]) break
+      streak += 1
+    }
+    if (!time.anchorAt && checks[0]) streak += 1
+  }
+
+  const next = computeNextDue(data, now)
+  if (next?.dueAt) {
+    const nextMs = Date.parse(next.dueAt)
+    if (Number.isFinite(nextMs) && now.getTime() > nextMs + graceMs) {
+      streak = 0
+    }
+  }
+
+  const onTimeRate =
+    checks.length > 0
+      ? Math.round((checks.filter(Boolean).length / checks.length) * 100)
+      : null
+
+  return {
+    streak,
+    onTimeRate,
+    completedCount: asc.length,
+    lastDoneAt,
+  }
 }
 
 export function computeStatus(data: TrackerData, now: Date = new Date()): TrackerStatus | null {
@@ -418,7 +616,7 @@ export function formatCadenceValue(
   if (!rule) return null
   if (rule.kind === 'deadline') return formatDate(rule.dueAt)
   const parts: string[] = []
-  if (rule.time) parts.push(formatTimeEvery(rule.time.every, rule.time.unit))
+  if (rule.time) parts.push(formatIntervalTimeLabel(rule.time))
   if (rule.metric) {
     parts.push(formatMetricValue(rule.metric.every, metric?.unit))
   }
@@ -465,6 +663,19 @@ export function formatRecordLabel(
 function formatTimeEvery(every: number, unit: TrackerTimeUnit): string {
   const n = Math.max(1, Math.floor(every))
   return `${n} ${unit}${n === 1 ? '' : 's'}`
+}
+
+const WEEKDAY_NAMES_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+export function formatIntervalTimeLabel(time: TrackerIntervalTime): string {
+  const base = formatTimeEvery(time.every, time.unit)
+  if (time.unit === 'week' && typeof time.weekday === 'number') {
+    return `${base} on ${WEEKDAY_NAMES_LONG[time.weekday]}`
+  }
+  if (time.unit === 'month' && typeof time.monthDay === 'number') {
+    return `${base} on day ${time.monthDay}`
+  }
+  return base
 }
 
 /** e.g. "in ~6 months", "in 12 days", "due today", "overdue by 3 days". */
@@ -626,4 +837,9 @@ function toPositiveNumber(value: unknown): number | null {
 function toPositiveInt(value: unknown): number | null {
   const n = toFiniteNumber(value)
   return n != null && n > 0 ? Math.floor(n) : null
+}
+
+function toNonNegativeInt(value: unknown): number | null {
+  const n = toFiniteNumber(value)
+  return n != null && n >= 0 ? Math.floor(n) : null
 }
