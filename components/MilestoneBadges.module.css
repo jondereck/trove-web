@@ -2,73 +2,27 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-top: 8px;
 }
 
-.badgePill,
-.nextPill,
-.emptyPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.iconBadge {
+  width: 28px;
+  height: 28px;
   border-radius: 999px;
-  font-size: 0.72rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.badgePill:disabled,
-.nextPill:disabled,
-.emptyPill:disabled {
-  cursor: default;
-}
-
-.badgePill {
-  padding: 4px 9px 4px 4px;
   background: var(--trove-accent-soft);
   border: 1px solid var(--trove-accent-border);
   color: var(--trove-accent);
-  font-weight: 600;
-}
-
-.badgePill:hover:not(:disabled) {
-  border-color: var(--trove-accent);
-}
-
-.iconCircle {
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--trove-accent);
-  color: var(--trove-on-accent);
   display: grid;
   place-items: center;
+  padding: 0;
+  cursor: pointer;
 }
 
-.badgeLabel {
-  color: var(--trove-accent);
+.iconBadge:disabled {
+  cursor: default;
 }
 
-.nextPill,
-.emptyPill {
-  padding: 5px 9px;
-  background: var(--trove-bg);
-  border: 1px solid var(--trove-border);
-  color: var(--trove-muted);
-  font-weight: 500;
-}
-
-.nextPill:hover:not(:disabled),
-.emptyPill:hover:not(:disabled) {
-  border-color: var(--trove-accent-border);
-  color: var(--trove-text-sub);
-}
-
-.nextFlameLit {
-  color: var(--trove-accent);
-}
-
-.nextFlameIdle {
-  color: var(--trove-muted);
+.iconBadge:hover:not(:disabled) {
+  border-color: var(--trove-accent);
 }
