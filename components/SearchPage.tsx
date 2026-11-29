@@ -31,6 +31,11 @@ export default function SearchPage() {
     useLibrarySaves()
   const [query, setQuery] = useState('')
   const debouncedQuery = useDebouncedValue(query, 250)
+
+  useEffect(() => {
+    const paramQ = new URLSearchParams(window.location.search).get('q')?.trim()
+    if (paramQ) setQuery(paramQ)
+  }, [])
   const [searchLoading, setSearchLoading] = useState(false)
   const [searchError, setSearchError] = useState('')
   const [results, setResults] = useState<{ saves: typeof saves; collections: typeof collections }>({

@@ -1,5 +1,6 @@
-import type { Save, SaveType } from './types'
+import type { Collection, Save, SaveType } from './types'
 import { filterLibrarySaves } from './libraryCore'
+import { computeRoutineStats, readTracker } from './tracker'
 
 export type TypeCount = {
   type: SaveType
@@ -16,6 +17,26 @@ export type MonthActivity = {
 export type TagCount = {
   tag: string
   count: number
+}
+
+export type LibraryOverview = {
+  total: number
+  unread: number
+  favorites: number
+  thisMonth: number
+}
+
+export type CollectionStat = {
+  id: string
+  name: string
+  count: number
+}
+
+export type TrackerHabitsSummary = {
+  trackerCount: number
+  routineCount: number
+  routineAverageOnTimePct: number | null
+  totalRecords: number
 }
 
 const TYPE_LABELS: Record<SaveType, string> = {
@@ -78,6 +99,91 @@ export function topTags(saves: Save[], limit = 8): TagCount[] {
     .map(([tag, count]) => ({ tag, count }))
     .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
     .slice(0, limit)
+}
+
+export function libraryOverview(saves: Save[], now = new Date()): LibraryOverview {
+  const lib = filterLibrarySaves(saves)
+  const targetYear = now.getFullYear()
+  const targetMonth = now.getMonth()
+  let unread = 0
+  let favorites = 0
+  let thisMonth = 0
+
+  for (const save of lib) {
+    if (save.is_viewed === false) unread += 1
+    if (save.is_favorite) favorites += 1
+    const created = new Date(save.created_at)
+    if (
+      !Number.isNaN(created.getTime()) &&
+      created.getFullYear() === targetYear &&
+      created.getMonth() === targetMonth
+    ) {
+      thisMonth += 1
+    }
+  }
+
+  return {
+    total: lib.length,
+    unread,
+    favorites,
+    thisMonth,
+  }
+}
+
+export function topCollections(
+  saves: Save[],
+  collections: readonly Collection[],
+  limit = 5,
+): CollectionStat[] {
+  const lib = filterLibrarySaves(saves)
+  const counts = new Map<string, number>()
+  for (const save of lib) {
+    if (!save.collection_id) continue
+    counts.set(save.collection_id, (counts.get(save.collection_id) ?? 0) + 1)
+  }
+
+  return collections
+    .filter(c => !c.is_vault)
+    .map(c => ({
+      id: c.id,
+      name: c.name,
+      count: counts.get(c.id) ?? 0,
+    }))
+    .filter(c => c.count > 0)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, limit)
+}
+
+export function trackerHabitsSummary(saves: Save[], now = new Date()): TrackerHabitsSummary {
+  const lib = filterLibrarySaves(saves)
+  let trackerCount = 0
+  let routineCount = 0
+  let totalRecords = 0
+  let rateSum = 0
+  let rateCount = 0
+
+  for (const save of lib) {
+    if (save.type !== 'tracker') continue
+    trackerCount += 1
+    const data = readTracker(save)
+    if (!data) continue
+    totalRecords += data.records.length
+    if (data.type === 'routine') {
+      routineCount += 1
+      const stats = computeRoutineStats(data, now)
+      if (stats.onTimeRate != null) {
+        rateSum += stats.onTimeRate
+        rateCount += 1
+      }
+    }
+  }
+
+  return {
+    trackerCount,
+    routineCount,
+    routineAverageOnTimePct: rateCount > 0 ? Math.round(rateSum / rateCount) : null,
+    totalRecords,
+  }
 }
 
 export function hasEnoughStats(saves: Save[]): boolean {
