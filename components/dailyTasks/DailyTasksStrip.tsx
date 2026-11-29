@@ -2,17 +2,18 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { Bell, Circle, Flame, Sun } from 'lucide-react'
+import { Bell, Circle, Flame, Snowflake, Sun } from 'lucide-react'
 import {
   formatTaskSubtitle,
   overdueTasks,
   progressSummary,
   tasksDueOnDay,
 } from '@/lib/dailyTasks'
-import { overallStreak } from '@/lib/dailyTasksStats'
+import { overallStreak, streakStatusToday } from '@/lib/dailyTasksStats'
 import { useDailyTasks } from '@/hooks/useDailyTasks'
 import { formatReminderClock } from '@/lib/reminderDateTime'
 import AddDailyTaskModal from './AddDailyTaskModal'
+import StreakModal from './StreakModal'
 import styles from './DailyTasksStrip.module.css'
 
 const STRIP_LIMIT = 5
@@ -31,14 +32,18 @@ export default function DailyTasksStrip({ hidden }: Props) {
     setEnabled,
     complete,
     completeReminder,
+    activateFreezeToday,
+    cancelFreezeToday,
     add,
   } = useDailyTasks()
   const [addOpen, setAddOpen] = useState(false)
+  const [streakOpen, setStreakOpen] = useState(false)
 
   if (hidden || !ready) return null
 
   const now = new Date()
   const streak = overallStreak(state, now)
+  const streakStatus = streakStatusToday(state, now, dayReminders.length)
   const due = tasksDueOnDay(state, now)
   const late = overdueTasks(state, now)
   const openTasks = [...late, ...due]
@@ -120,11 +125,20 @@ export default function DailyTasksStrip({ hidden }: Props) {
               {progress.done} done · {progress.open} left
             </p>
           </div>
-          {streak > 0 ? (
-            <span className={styles.streak}>
-              <Flame size={14} strokeWidth={2} aria-hidden />
-              {streak} day streak
-            </span>
+          {streak > 0 || streakStatus === 'frozen' ? (
+            <button
+              type="button"
+              className={styles.streak}
+              onClick={() => setStreakOpen(true)}
+              aria-label="Open streak details"
+            >
+              {streakStatus === 'frozen' ? (
+                <Snowflake size={14} strokeWidth={2} aria-hidden />
+              ) : (
+                <Flame size={14} strokeWidth={2} aria-hidden />
+              )}
+              {streakStatus === 'frozen' && streak === 0 ? 'Frozen today' : `${streak} day streak`}
+            </button>
           ) : null}
         </div>
 
@@ -212,6 +226,14 @@ export default function DailyTasksStrip({ hidden }: Props) {
         open={addOpen}
         onClose={() => setAddOpen(false)}
         onSave={input => add(input)}
+      />
+      <StreakModal
+        open={streakOpen}
+        state={state}
+        openReminderCount={dayReminders.length}
+        onClose={() => setStreakOpen(false)}
+        onActivateFreezeToday={() => void activateFreezeToday()}
+        onCancelFreezeToday={() => void cancelFreezeToday()}
       />
     </>
   )

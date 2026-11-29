@@ -24,7 +24,18 @@ import {
   uncompleteTask,
   updateTask,
 } from './dailyTasks'
-import { dayCompletion, overallStreak } from './dailyTasksStats'
+import {
+  activateFreezeToday,
+  autoApplyFreezeIfNeeded,
+  awardEarnedFreezes,
+  bestStreak,
+  cancelFreezeToday,
+  dayCompletion,
+  overallStreak,
+  streakStatusToday,
+  totalActiveDays,
+  unlockedMilestones,
+} from './dailyTasksStats'
 import {
   buildDailySummaryContent,
   buildTaskTriggerDescriptors,
@@ -305,6 +316,73 @@ describe('dailyTasks streaks', () => {
     assert.equal(dayCompletion(state, now, now), 'partial')
 
     assert.equal(dayCompletion(state, new Date(2026, 8, 17), now), 'none')
+  })
+
+  it('supports frozenDays, bestStreak, activate/cancel freeze, and unlockedMilestones', () => {
+    let state = {
+      ...emptyDailyTasksState(),
+      history: {
+        '2026-09-20': ['a'],
+        '2026-09-18': ['b'],
+        '2026-09-17': ['c'],
+        '2026-09-16': ['d'],
+      },
+      obligationDays: {
+        '2026-09-20': true as const,
+        '2026-09-19': true as const,
+        '2026-09-18': true as const,
+        '2026-09-17': true as const,
+        '2026-09-16': true as const,
+      },
+      frozenDays: { '2026-09-19': true as const },
+      celebratedMilestones: [7],
+    }
+    assert.equal(overallStreak(state, now), 4)
+    assert.equal(bestStreak(state, now), 4)
+    assert.equal(totalActiveDays(state), 4)
+    assert.deepEqual(unlockedMilestones(state, now), [3, 7])
+
+    // Manual freeze + cancel + task auto-refund
+    let f = addTask({ ...emptyDailyTasksState(), freezeBank: 1 }, { title: 'Read' }, now)
+    f = activateFreezeToday(f, now)
+    assert.equal(f.freezeBank, 0)
+    assert.equal(streakStatusToday(f, now), 'frozen')
+    f = cancelFreezeToday(f, now)
+    assert.equal(f.freezeBank, 1)
+    f = activateFreezeToday(f, now)
+    f = completeTask(f, f.tasks[0]!.id, now)
+    assert.equal(f.freezeBank, 1)
+    assert.equal(f.frozenDays?.['2026-09-20'], undefined)
+    assert.equal(streakStatusToday(f, now), 'lit')
+
+    // Auto-apply rescues missed yesterday
+    const rescue = autoApplyFreezeIfNeeded({
+      ...emptyDailyTasksState(),
+      history: { '2026-09-18': ['a'] },
+      obligationDays: { '2026-09-19': true as const, '2026-09-18': true as const },
+      freezeBank: 1,
+    }, now)
+    assert.equal(rescue.savedStreakDays, 1)
+    assert.equal(rescue.state.freezeBank, 0)
+    assert.equal(rescue.state.frozenDays?.['2026-09-19'], true)
+
+    // Award starter freeze at 3-day streak
+    const earned = awardEarnedFreezes({
+      ...emptyDailyTasksState(),
+      history: {
+        '2026-09-20': ['a'],
+        '2026-09-19': ['b'],
+        '2026-09-18': ['c'],
+      },
+      obligationDays: {
+        '2026-09-20': true,
+        '2026-09-19': true,
+        '2026-09-18': true,
+      },
+      freezeBank: 0,
+    }, now)
+    assert.equal(earned.earned, 1)
+    assert.equal(earned.state.freezeBank, 1)
   })
 })
 

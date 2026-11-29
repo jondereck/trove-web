@@ -8,8 +8,13 @@ import { applyLocalImport, downloadCurrentBackup } from '@/lib/backup/downloadBa
 import AgentsMcpSection from '@/components/AgentsMcpSection'
 import ConnectedAppsSection from '@/components/ConnectedAppsSection'
 import AppShell from '@/components/AppShell'
+import MilestoneBadges from '@/components/MilestoneBadges'
+import StreakModal from '@/components/dailyTasks/StreakModal'
 import TroveLoader from '@/components/TroveLoader'
+import UserAvatar from '@/components/UserAvatar'
+import { useDailyTasks } from '@/hooks/useDailyTasks'
 import { createClient } from '@/lib/supabase/client'
+import { fetchSidebarProfile, type SidebarProfile } from '@/lib/profile'
 import { signOutLocal } from '@/lib/auth/oauth'
 import {
   clearDemoMode,
@@ -29,7 +34,10 @@ import styles from './SettingsPage.module.css'
 
 export default function SettingsPage() {
   const router = useRouter()
+  const daily = useDailyTasks()
   const [email, setEmail] = useState<string | null>(null)
+  const [profile, setProfile] = useState<SidebarProfile | null>(null)
+  const [streakOpen, setStreakOpen] = useState(false)
   const [sounds, setSounds] = useState(true)
   const [notifyState, setNotifyState] = useState<'unsupported' | NotificationPermission>('default')
   const [loading, setLoading] = useState(true)
@@ -48,6 +56,7 @@ export default function SettingsPage() {
         return
       }
       setEmail(user.email ?? null)
+      void fetchSidebarProfile(supabase).then(setProfile)
       setLoading(false)
     })
   }, [router])
@@ -111,6 +120,25 @@ export default function SettingsPage() {
         <p className={styles.subtitle}>Customize your Trove Web experience.</p>
 
         <section className={styles.card}>
+          <div className={styles.profileBanner}>
+            <UserAvatar
+              imageUrl={profile?.avatarUrl}
+              initials={profile?.initials ?? (email?.[0]?.toUpperCase() || 'T')}
+              size={56}
+            />
+            <div className={styles.profileText}>
+              <h2 className={`serif ${styles.profileName}`}>
+                {profile?.displayName && profile.displayName !== 'Guest'
+                  ? profile.displayName
+                  : email || 'Trove Account'}
+              </h2>
+              <MilestoneBadges
+                state={daily.ready ? daily.state : null}
+                onOpenStreak={() => setStreakOpen(true)}
+              />
+            </div>
+          </div>
+
           <header className={styles.cardHead}>
             <span className={styles.iconWrap} aria-hidden>
               <User size={18} strokeWidth={1.75} />
@@ -338,6 +366,16 @@ export default function SettingsPage() {
           </div>
         </section>
       </div>
+      {daily.ready ? (
+        <StreakModal
+          open={streakOpen}
+          state={daily.state}
+          openReminderCount={daily.dayReminders.length}
+          onClose={() => setStreakOpen(false)}
+          onActivateFreezeToday={() => void daily.activateFreezeToday()}
+          onCancelFreezeToday={() => void daily.cancelFreezeToday()}
+        />
+      ) : null}
     </AppShell>
   )
 }

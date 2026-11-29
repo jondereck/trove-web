@@ -45,6 +45,13 @@ export function dailyTasksFingerprint(state: DailyTasksState): string {
     tasks: state.tasks,
     completed: state.completed,
     obligationDays: state.obligationDays,
+    frozenDays: state.frozenDays ?? {},
+    freezeBank: state.freezeBank ?? 0,
+    freezeAwardedAt: state.freezeAwardedAt ?? {},
+    celebratedMilestones: state.celebratedMilestones ?? [],
+    streakNudgeEnabled: state.streakNudgeEnabled ?? true,
+    streakNudgeHour: state.streakNudgeHour,
+    streakNudgeMinute: state.streakNudgeMinute,
     removedTaskIds: state.removedTaskIds,
     clearedCompletedIds: state.clearedCompletedIds,
   })
@@ -183,6 +190,12 @@ export function mergeDailyTasksState(
   const removedTaskIds = mergeRemovedTaskIds(local.removedTaskIds, remote.removedTaskIds)
   const tasks = mergeOpenTasks(local.tasks, remote.tasks, completed, removedTaskIds)
   const updatedAt = new Date(Math.max(localAt, remoteAt)).toISOString()
+  const celebratedMilestones = [
+    ...new Set([
+      ...(local.celebratedMilestones ?? []),
+      ...(remote.celebratedMilestones ?? []),
+    ]),
+  ].sort((a, b) => a - b)
 
   return normalizeDailyTasksState({
     ...settingsBase,
@@ -193,6 +206,13 @@ export function mergeDailyTasksState(
     tasks,
     completed,
     obligationDays: mergeObligationDays(local.obligationDays, remote.obligationDays),
+    frozenDays: mergeObligationDays(local.frozenDays ?? {}, remote.frozenDays ?? {}),
+    freezeBank: settingsBase.freezeBank ?? 0,
+    freezeAwardedAt: { ...(local.freezeAwardedAt ?? {}), ...(remote.freezeAwardedAt ?? {}) },
+    celebratedMilestones,
+    streakNudgeEnabled: settingsBase.streakNudgeEnabled,
+    streakNudgeHour: settingsBase.streakNudgeHour,
+    streakNudgeMinute: settingsBase.streakNudgeMinute,
     removedTaskIds,
     clearedCompletedIds,
     updatedAt,

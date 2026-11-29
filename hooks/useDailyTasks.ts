@@ -18,6 +18,12 @@ import {
 } from '@/lib/dailyTasks'
 import { dailyTasksFingerprint, isMeaningfulDailyTasksState } from '@/lib/dailyTasksCloudSync'
 import {
+  activateFreezeToday as applyActivateFreezeToday,
+  autoApplyFreezeIfNeeded,
+  awardEarnedFreezes,
+  cancelFreezeToday as applyCancelFreezeToday,
+} from '@/lib/dailyTasksStats'
+import {
   invalidateDailyTasksCloudSync,
   mutateDailyTasks,
   pushDailyTasksCloud,
@@ -142,6 +148,20 @@ export function useDailyTasks() {
       await pullCloud(true)
       if (cancelled || !mountedRef.current) return
 
+      const rescued = autoApplyFreezeIfNeeded(stateRef.current)
+      if (rescued.savedStreakDays > 0) {
+        const written = await mutateDailyTasks(() => rescued.state)
+        stateRef.current = written
+        if (mountedRef.current) setState(written)
+        if (getSessionMode() === 'cloud') {
+          const supabase = createClient()
+          const { data } = await supabase.auth.getUser()
+          if (data.user?.id) {
+            void pushDailyTasksCloud(supabase, data.user.id, written)
+          }
+        }
+      }
+
       if (getSessionMode() === 'cloud') {
         const supabase = createClient()
         await ensureRemindersSynced(supabase, { force: true })
@@ -214,7 +234,7 @@ export function useDailyTasks() {
 
   const complete = useCallback(
     async (id: string) => {
-      await applyLocal(s => completeTask(s, id))
+      await applyLocal(s => awardEarnedFreezes(completeTask(s, id)).state)
     },
     [applyLocal],
   )
@@ -308,24 +328,49 @@ export function useDailyTasks() {
         }
       }
       await applyLocal(s =>
-        completeReminderTask(s, {
-          reminderId: row.id,
-          title: reminderDisplayTitle(row),
-          saveId: row.saveId,
-          fireAt: row.fireAt,
-          eventAt: row.eventAt,
-          repeat: row.repeat ?? null,
-        }),
+        awardEarnedFreezes(
+          completeReminderTask(s, {
+            reminderId: row.id,
+            title: reminderDisplayTitle(row),
+            saveId: row.saveId,
+            fireAt: row.fireAt,
+            eventAt: row.eventAt,
+            repeat: row.repeat ?? null,
+          }),
+        ).state,
       )
       refreshReminders()
     },
     [applyLocal, refreshReminders],
   )
 
+  const activateFreezeToday = useCallback(
+    async () => {
+      await applyLocal(s => applyActivateFreezeToday(s))
+    },
+    [applyLocal],
+  )
+
+  const cancelFreezeToday = useCallback(
+    async () => {
+      await applyLocal(s => applyCancelFreezeToday(s))
+    },
+    [applyLocal],
+  )
+
   const updateSettings = useCallback(
     async (
       patch: Partial<
-        Pick<DailyTasksState, 'enabled' | 'summaryEnabled' | 'summaryHour' | 'summaryMinute'>
+        Pick<
+          DailyTasksState,
+          | 'enabled'
+          | 'summaryEnabled'
+          | 'summaryHour'
+          | 'summaryMinute'
+          | 'streakNudgeEnabled'
+          | 'streakNudgeHour'
+          | 'streakNudgeMinute'
+        >
       >,
     ) => {
       await applyLocal(s => ({ ...s, ...patch }))
@@ -348,6 +393,8 @@ export function useDailyTasks() {
     update,
     reschedule,
     completeReminder,
+    activateFreezeToday,
+    cancelFreezeToday,
     updateSettings,
     refreshReminders,
   }

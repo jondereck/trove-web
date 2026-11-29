@@ -1,0 +1,537 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(26, 26, 26, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.sheet {
+  width: min(560px, 100%);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--trove-cream);
+  border-radius: 26px 26px 0 0;
+  border: 1px solid var(--trove-border);
+  box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.14);
+  overflow: hidden;
+}
+
+@media (min-width: 640px) {
+  .backdrop {
+    align-items: center;
+    padding: 24px;
+  }
+
+  .sheet {
+    border-radius: 24px;
+    max-height: 86vh;
+  }
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 22px 12px;
+  border-bottom: 1px solid var(--trove-border);
+}
+
+.header h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 400;
+  color: var(--trove-text);
+}
+
+.closeBtn {
+  border: 0;
+  background: transparent;
+  color: var(--trove-text-sub);
+  cursor: pointer;
+  padding: 4px;
+  display: grid;
+  place-items: center;
+}
+
+.closeBtn:hover {
+  color: var(--trove-text);
+}
+
+.scrollBody {
+  overflow-y: auto;
+  padding: 16px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.heroCard,
+.card {
+  background: var(--trove-card);
+  border: 1px solid var(--trove-border);
+  border-radius: 18px;
+  padding: 16px 18px;
+}
+
+.heroCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 20px 18px 16px;
+}
+
+.heroFlameStage {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 8px;
+}
+
+.heroHalo {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--trove-accent-soft);
+  border: 1px solid var(--trove-accent-border);
+  animation: troveStreakPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes troveStreakPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.85;
+  }
+}
+
+.heroCircle {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  border-radius: 999px;
+  background: var(--trove-accent);
+  color: var(--trove-on-accent);
+  display: grid;
+  place-items: center;
+}
+
+.heroCircleFrozen {
+  background: #4e738f;
+}
+
+.heroCircleMuted {
+  background: var(--trove-bg);
+  color: var(--trove-muted);
+  border: 1px solid var(--trove-border);
+}
+
+.heroCountRow {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.heroNum {
+  font-size: 2.35rem;
+  line-height: 1;
+  color: var(--trove-text);
+}
+
+.heroUnit {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--trove-muted);
+}
+
+.tierPill {
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--trove-accent-soft);
+  border: 1px solid var(--trove-accent-border);
+  color: var(--trove-accent);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.statusCopy {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  color: var(--trove-text-sub);
+}
+
+.statRow {
+  display: grid;
+  grid-template-columns: 1fr 1px 1fr 1px 1fr;
+  width: 100%;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--trove-border);
+  align-items: center;
+}
+
+.statCell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.statDivider {
+  width: 1px;
+  height: 28px;
+  background: var(--trove-border);
+}
+
+.statNum {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--trove-text);
+}
+
+.statLabel {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--trove-muted);
+}
+
+.cardHeaderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.kicker {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--trove-muted);
+}
+
+.cardTitle {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--trove-text);
+}
+
+.cardSub {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--trove-text-sub);
+  line-height: 1.45;
+}
+
+.weekRow {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.weekCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.weekLabel {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--trove-muted);
+}
+
+.weekLabelToday {
+  color: var(--trove-accent);
+  font-weight: 700;
+}
+
+.weekBubble {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--trove-border);
+  background: var(--trove-bg);
+  color: var(--trove-muted);
+  display: grid;
+  place-items: center;
+}
+
+.weekDone {
+  background: var(--trove-accent);
+  border-color: var(--trove-accent);
+  color: var(--trove-on-accent);
+}
+
+.weekFrozen {
+  background: #4e738f;
+  border-color: #4e738f;
+  color: #ffffff;
+}
+
+.weekToday {
+  background: var(--trove-accent-soft);
+  border-color: var(--trove-accent);
+  color: var(--trove-accent);
+}
+
+.weekMissed {
+  opacity: 0.55;
+}
+
+.weekNum {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--trove-text-sub);
+}
+
+.weekNumToday {
+  color: var(--trove-accent);
+  font-weight: 700;
+}
+
+.weekNumFuture {
+  color: var(--trove-muted);
+  opacity: 0.5;
+}
+
+.heatmapHint {
+  font-size: 0.75rem;
+  color: var(--trove-muted);
+}
+
+.heatmapTip {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--trove-accent);
+  text-align: right;
+}
+
+.heatmapGrid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.heatmapCol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.heatmapCell {
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--trove-border);
+  cursor: pointer;
+}
+
+.heatmapFuture {
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+}
+
+.heatmapFrozen {
+  background: var(--trove-border);
+}
+
+.heatmapLv0 {
+  background: var(--trove-bg);
+}
+
+.heatmapLv1 {
+  background: var(--trove-accent-soft);
+}
+
+.heatmapLv2 {
+  background: var(--trove-accent-border);
+}
+
+.heatmapLv3 {
+  background: rgba(192, 97, 60, 0.75);
+}
+
+.heatmapLv4 {
+  background: var(--trove-accent);
+}
+
+.heatmapToday {
+  border: 1.5px solid var(--trove-text);
+}
+
+.heatmapPicked {
+  border: 1.5px solid var(--trove-accent);
+  box-shadow: 0 0 0 1px var(--trove-accent);
+}
+
+.legendRow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.legendLabel {
+  font-size: 0.6875rem;
+  color: var(--trove-muted);
+}
+
+.legendBox {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid var(--trove-border);
+}
+
+.freezeTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.freezeIcon {
+  color: var(--trove-accent);
+}
+
+.freezeSlots {
+  display: flex;
+  gap: 6px;
+}
+
+.freezeSlot {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--trove-bg);
+  border: 1px solid var(--trove-border);
+  color: var(--trove-muted);
+  display: grid;
+  place-items: center;
+}
+
+.freezeSlotFilled {
+  background: var(--trove-accent);
+  border-color: var(--trove-accent);
+  color: var(--trove-on-accent);
+}
+
+.primaryBtn,
+.secondaryBtn {
+  margin-top: 12px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primaryBtn {
+  background: var(--trove-accent);
+  color: var(--trove-on-accent);
+}
+
+.secondaryBtn {
+  background: var(--trove-accent-soft);
+  color: var(--trove-accent);
+}
+
+.ruleHint {
+  margin: 10px 0 0;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--trove-accent);
+}
+
+.progressTrack {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--trove-accent-soft);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--trove-accent);
+}
+
+.milestonesGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.milestoneItem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 9px 6px;
+  border-radius: 12px;
+  background: var(--trove-bg);
+  border: 1px solid var(--trove-border);
+  gap: 5px;
+}
+
+.milestoneUnlocked {
+  background: var(--trove-accent-soft);
+  border-color: var(--trove-accent-border);
+}
+
+.milestoneIconWrap {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--trove-card);
+  color: var(--trove-muted);
+  display: grid;
+  place-items: center;
+}
+
+.milestoneIconUnlocked {
+  background: var(--trove-accent);
+  color: var(--trove-on-accent);
+}
+
+.milestoneDays {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--trove-accent);
+}
+
+.milestoneDaysLocked {
+  color: var(--trove-muted);
+}
+
+.footerNote {
+  margin: 4px 0 0;
+  font-size: 0.75rem;
+  color: var(--trove-muted);
+  text-align: center;
+  line-height: 1.45;
+}

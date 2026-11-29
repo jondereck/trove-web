@@ -73,10 +73,16 @@
   gap: 4px;
   padding: 4px 10px;
   border-radius: 999px;
+  border: 1px solid var(--trove-accent-border);
   background: var(--trove-accent-soft);
   color: var(--trove-accent);
   font-size: 0.75rem;
   font-weight: 600;
+  cursor: pointer;
+}
+
+.streak:hover {
+  border-color: var(--trove-accent);
 }
 
 .headerActions {

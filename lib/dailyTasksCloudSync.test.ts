@@ -266,4 +266,34 @@ describe('dailyTasksCloudSync', () => {
     assert.notEqual(dailyTasksFingerprint(local), dailyTasksFingerprint(remote))
     assert.equal(remote.updatedAt, '2026-10-26T12:00:00.000Z')
   })
+
+  it('preserves and merges frozenDays, celebratedMilestones, and freeze settings', () => {
+    const local = base({
+      updatedAt: '2026-11-28T10:00:00.000Z',
+      frozenDays: { '2026-11-26': true },
+      freezeBank: 1,
+      freezeAwardedAt: { '2026-11-25:3': true },
+      celebratedMilestones: [3],
+      streakNudgeEnabled: false,
+      streakNudgeHour: 21,
+      streakNudgeMinute: 30,
+    })
+    const remote = base({
+      updatedAt: '2026-11-28T09:00:00.000Z',
+      frozenDays: { '2026-11-24': true },
+      freezeBank: 2,
+      freezeAwardedAt: { '2026-11-28:7': true },
+      celebratedMilestones: [7],
+    })
+    const merged = mergeDailyTasksState(local, remote)
+    assert.equal(merged.frozenDays?.['2026-11-26'], true)
+    assert.equal(merged.frozenDays?.['2026-11-24'], true)
+    assert.equal(merged.freezeBank, 1) // local settingsBase is newer
+    assert.equal(merged.freezeAwardedAt?.['2026-11-25:3'], true)
+    assert.equal(merged.freezeAwardedAt?.['2026-11-28:7'], true)
+    assert.deepEqual(merged.celebratedMilestones, [3, 7])
+    assert.equal(merged.streakNudgeEnabled, false)
+    assert.equal(merged.streakNudgeHour, 21)
+    assert.equal(merged.streakNudgeMinute, 30)
+  })
 })

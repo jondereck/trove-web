@@ -11,11 +11,13 @@ import {
   Circle,
   Flame,
   MoreVertical,
+  Snowflake,
   Sun,
 } from 'lucide-react'
 import AppShell from '@/components/AppShell'
 import AllDoneCelebration from './AllDoneCelebration'
 import DailyStatusCard from './DailyStatusCard'
+import StreakModal from './StreakModal'
 import {
   addDays,
   completedOnDay,
@@ -26,7 +28,7 @@ import {
   tasksDueOnDay,
   type DailyTask,
 } from '@/lib/dailyTasks'
-import { overallStreak } from '@/lib/dailyTasksStats'
+import { overallStreak, streakStatusToday } from '@/lib/dailyTasksStats'
 import { resolveDailyStatus } from '@/lib/dailyStatus'
 import { formatReminderClock } from '@/lib/reminderDateTime'
 import { formatUpcomingReminderSubtitle } from '@/lib/saveRemindersCore'
@@ -63,6 +65,8 @@ export default function TodayPage() {
     update,
     reschedule,
     completeReminder,
+    activateFreezeToday,
+    cancelFreezeToday,
     updateSettings,
   } = useDailyTasks()
 
@@ -72,6 +76,7 @@ export default function TodayPage() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [menuTaskId, setMenuTaskId] = useState<string | null>(null)
   const [agendaOpen, setAgendaOpen] = useState(false)
+  const [streakOpen, setStreakOpen] = useState(false)
   const [addSchedule, setAddSchedule] = useState<'today' | 'tomorrow'>('today')
   const [rescheduleTask, setRescheduleTask] = useState<DailyTask | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -87,6 +92,7 @@ export default function TodayPage() {
 
   const now = new Date()
   const streak = ready ? overallStreak(state, now) : 0
+  const streakStatus = ready ? streakStatusToday(state, now, dayReminders.length) : 'idle'
   const due = ready ? tasksDueOnDay(state, now) : []
   const late = ready ? overdueTasks(state, now) : []
   const doneToday = ready ? completedOnDay(state, now) : []
@@ -117,11 +123,22 @@ export default function TodayPage() {
             <h1>Today</h1>
             <div className={styles.dateRow}>
               <p className={styles.date}>{formatLongDate(now)}</p>
-              {streak > 0 ? (
-                <span className={styles.streak}>
-                  <Flame size={14} strokeWidth={2} aria-hidden />
-                  {streak} day streak
-                </span>
+              {streak > 0 || streakStatus === 'frozen' ? (
+                <button
+                  type="button"
+                  className={styles.streak}
+                  onClick={() => setStreakOpen(true)}
+                  aria-label="Open streak details"
+                >
+                  {streakStatus === 'frozen' ? (
+                    <Snowflake size={14} strokeWidth={2} aria-hidden />
+                  ) : (
+                    <Flame size={14} strokeWidth={2} aria-hidden />
+                  )}
+                  {streakStatus === 'frozen' && streak === 0
+                    ? 'Frozen today'
+                    : `${streak} day streak`}
+                </button>
               ) : null}
             </div>
           </div>
@@ -537,22 +554,32 @@ export default function TodayPage() {
       />
 
       {ready ? (
-        <TodayAgendaModal
-          open={agendaOpen}
-          state={state}
-          onClose={() => setAgendaOpen(false)}
-          onUncomplete={entry => {
-            void uncompleteEntry(entry)
-          }}
-          onEditTask={task => {
-            setAgendaOpen(false)
-            setEditing(task)
-            setSheetOpen(true)
-          }}
-          onDeleteTask={task => {
-            void remove(task.id)
-          }}
-        />
+        <>
+          <TodayAgendaModal
+            open={agendaOpen}
+            state={state}
+            onClose={() => setAgendaOpen(false)}
+            onUncomplete={entry => {
+              void uncompleteEntry(entry)
+            }}
+            onEditTask={task => {
+              setAgendaOpen(false)
+              setEditing(task)
+              setSheetOpen(true)
+            }}
+            onDeleteTask={task => {
+              void remove(task.id)
+            }}
+          />
+          <StreakModal
+            open={streakOpen}
+            state={state}
+            openReminderCount={dayReminders.length}
+            onClose={() => setStreakOpen(false)}
+            onActivateFreezeToday={() => void activateFreezeToday()}
+            onCancelFreezeToday={() => void cancelFreezeToday()}
+          />
+        </>
       ) : null}
     </AppShell>
   )

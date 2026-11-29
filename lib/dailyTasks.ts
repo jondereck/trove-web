@@ -79,6 +79,18 @@ export type DailyTasksState = {
    * Stops stale remote `completed` rows from resurrecting after uncomplete.
    */
   clearedCompletedIds: Record<string, string>
+  /** Local YYYY-MM-DD keys protected by a Streak Freeze / Rest Day. */
+  frozenDays?: Record<string, true>
+  /** Available earned Streak Freezes (0..MAX_FREEZE_BANK). */
+  freezeBank?: number
+  /** Milestone keys (e.g. "2026-11-27:7") already credited with a freeze. */
+  freezeAwardedAt?: Record<string, true>
+  /** Milestone day thresholds already celebrated (e.g. [3, 7, 14]). */
+  celebratedMilestones?: number[]
+  /** Smart evening "Keep your streak alive" notification toggle. */
+  streakNudgeEnabled?: boolean
+  streakNudgeHour?: number
+  streakNudgeMinute?: number
   /** ISO timestamp for cloud LWW merge (bumped on every local write). */
   updatedAt?: string
 }
@@ -95,8 +107,11 @@ export type NewDailyTaskInput = {
 /** Keep on-device history small; ~1 year is plenty for streaks/agenda. */
 export const MAX_HISTORY_DAYS = 366
 export const MAX_COMPLETED = 500
+export const MAX_FREEZE_BANK = 2
 export const DEFAULT_SUMMARY_HOUR = 8
 export const DEFAULT_SUMMARY_MINUTE = 0
+export const DEFAULT_STREAK_NUDGE_HOUR = 20
+export const DEFAULT_STREAK_NUDGE_MINUTE = 0
 
 const WEEKDAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -181,6 +196,13 @@ export function emptyDailyTasksState(): DailyTasksState {
     obligationDays: {},
     removedTaskIds: {},
     clearedCompletedIds: {},
+    frozenDays: {},
+    freezeBank: 0,
+    freezeAwardedAt: {},
+    celebratedMilestones: [],
+    streakNudgeEnabled: true,
+    streakNudgeHour: DEFAULT_STREAK_NUDGE_HOUR,
+    streakNudgeMinute: DEFAULT_STREAK_NUDGE_MINUTE,
   }
 }
 
@@ -376,20 +398,74 @@ function trimObligationDays(days: Record<string, true>): Record<string, true> {
 }
 
 /**
- * Mark today as a day the user had open work. Call whenever open tasks exist
- * (add, carryover on app open, etc.) so streak can skip empty no-task days.
+ * Sync today's obligation flag with whether the user currently has open work
+ * due or overdue today. Clears today's flag if all tasks were moved off today
+ * or deleted (and nothing was completed today) so empty/rescheduled days never
+ * break a streak or consume a Streak Freeze.
  */
 export function markObligationDay(
   state: DailyTasksState,
   now: Date = new Date(),
 ): DailyTasksState {
   const key = todayKey(now)
-  const hasWorkToday = state.tasks.some(task => taskScheduledKey(task, now) <= key)
-  if (!hasWorkToday) return state
-  if (state.obligationDays[key]) return state
+  const hasWorkToday = tasksDueOnDay(state, now).length + overdueTasks(state, now).length > 0
+  if (hasWorkToday) {
+    if (state.obligationDays[key]) return state
+    return {
+      ...state,
+      obligationDays: trimObligationDays({ ...state.obligationDays, [key]: true }),
+    }
+  }
+  const doneToday = (state.history[key] ?? []).length > 0
+  if (!doneToday && state.obligationDays[key]) {
+    const nextDays = { ...state.obligationDays }
+    delete nextDays[key]
+    return { ...state, obligationDays: nextDays }
+  }
+  return state
+}
+
+function normalizeStringFlagMap(value: unknown, maxKeys = 200): Record<string, true> {
+  if (!value || typeof value !== 'object') return {}
+  const keys = Object.keys(value as Record<string, unknown>).filter(Boolean).sort()
+  const slice = keys.length > maxKeys ? keys.slice(-maxKeys) : keys
+  const out: Record<string, true> = {}
+  for (const key of slice) out[key] = true
+  return out
+}
+
+function normalizeMilestoneNumbers(value: unknown): number[] {
+  if (!Array.isArray(value)) return []
+  const nums = [
+    ...new Set(
+      value
+        .map(v => Number(v))
+        .filter(n => Number.isInteger(n) && n > 0 && n <= 10000),
+    ),
+  ]
+  nums.sort((a, b) => a - b)
+  return nums
+}
+
+function normalizeFreezeBank(value: unknown): number {
+  const n = typeof value === 'number' ? Math.floor(value) : 0
+  if (!Number.isFinite(n)) return 0
+  return Math.max(0, Math.min(MAX_FREEZE_BANK, n))
+}
+
+function refundTodayFreezeIfFrozen(
+  state: DailyTasksState,
+  key: string,
+): Pick<DailyTasksState, 'frozenDays' | 'freezeBank'> {
+  const frozenDays = state.frozenDays ?? {}
+  if (!frozenDays[key]) {
+    return { frozenDays, freezeBank: normalizeFreezeBank(state.freezeBank) }
+  }
+  const nextFrozen = { ...frozenDays }
+  delete nextFrozen[key]
   return {
-    ...state,
-    obligationDays: trimObligationDays({ ...state.obligationDays, [key]: true }),
+    frozenDays: nextFrozen,
+    freezeBank: Math.min(MAX_FREEZE_BANK, normalizeFreezeBank(state.freezeBank) + 1),
   }
 }
 
@@ -414,6 +490,8 @@ export function normalizeDailyTasksState(value: unknown): DailyTasksState {
   const trimmed = completed.slice(0, MAX_COMPLETED)
   const summaryHour = toClockHour(row.summaryHour)
   const summaryMinute = toClockMinute(row.summaryMinute)
+  const streakNudgeHour = toClockHour(row.streakNudgeHour)
+  const streakNudgeMinute = toClockMinute(row.streakNudgeMinute)
   const removedTaskIds = normalizeRemovedTaskIds(row.removedTaskIds)
   const clearedCompletedIds = normalizeClearedCompletedIds(row.clearedCompletedIds)
   const openTasks = sortTasks(
@@ -439,6 +517,13 @@ export function normalizeDailyTasksState(value: unknown): DailyTasksState {
     obligationDays: normalizeObligationDays(row.obligationDays),
     removedTaskIds,
     clearedCompletedIds,
+    frozenDays: normalizeObligationDays(row.frozenDays),
+    freezeBank: normalizeFreezeBank(row.freezeBank),
+    freezeAwardedAt: normalizeStringFlagMap(row.freezeAwardedAt),
+    celebratedMilestones: normalizeMilestoneNumbers(row.celebratedMilestones),
+    streakNudgeEnabled: row.streakNudgeEnabled === undefined ? true : row.streakNudgeEnabled === true,
+    streakNudgeHour: streakNudgeHour ?? DEFAULT_STREAK_NUDGE_HOUR,
+    streakNudgeMinute: row.streakNudgeMinute == null ? DEFAULT_STREAK_NUDGE_MINUTE : streakNudgeMinute,
     updatedAt: typeof row.updatedAt === 'string' && row.updatedAt ? row.updatedAt : undefined,
   }
   return markObligationDay(state)
@@ -507,7 +592,7 @@ export function updateTask(
     }
     return next
   })
-  return { ...state, tasks: sortTasks(tasks) }
+  return markObligationDay({ ...state, tasks: sortTasks(tasks) }, now)
 }
 
 export function removeTask(
@@ -515,11 +600,14 @@ export function removeTask(
   id: string,
   now: Date = new Date(),
 ): DailyTasksState {
-  return {
-    ...state,
-    tasks: state.tasks.filter(t => t.id !== id),
-    removedTaskIds: { ...state.removedTaskIds, [id]: now.toISOString() },
-  }
+  return markObligationDay(
+    {
+      ...state,
+      tasks: state.tasks.filter(t => t.id !== id),
+      removedTaskIds: { ...state.removedTaskIds, [id]: now.toISOString() },
+    },
+    now,
+  )
 }
 
 /** Move a task to a new index in the visible (sorted) list and reflow sortOrder. */
@@ -591,8 +679,10 @@ export function completeTask(
         ? { ...row, scheduledOn: nextOccurrenceKey(task, now), updatedAt: iso }
         : row,
     )
+    const freezeRefund = refundTodayFreezeIfFrozen(state, key)
     return markObligationDay({
       ...state,
+      ...freezeRefund,
       tasks,
       completed,
       history: rebuildHistoryFromCompleted(completed),
@@ -612,8 +702,10 @@ export function completeTask(
   const clearedCompletedIds = { ...state.clearedCompletedIds }
   delete clearedCompletedIds[task.id]
   const completed = [entry, ...state.completed].slice(0, MAX_COMPLETED)
+  const freezeRefund = refundTodayFreezeIfFrozen(state, key)
   const next: DailyTasksState = {
     ...state,
+    ...freezeRefund,
     tasks: state.tasks.filter(t => t.id !== id),
     completed,
     history: rebuildHistoryFromCompleted(completed),
@@ -664,8 +756,10 @@ export function completeReminderTask(
     repeat: input.repeat ?? null,
   }
   const completed = [entry, ...state.completed].slice(0, MAX_COMPLETED)
+  const freezeRefund = refundTodayFreezeIfFrozen(state, key)
   return {
     ...state,
+    ...freezeRefund,
     completed,
     history: rebuildHistoryFromCompleted(completed),
   }
@@ -690,7 +784,7 @@ export function uncompleteTask(
   }
 
   if (entry.source === 'reminder') {
-    return { ...state, completed, history, clearedCompletedIds }
+    return markObligationDay({ ...state, completed, history, clearedCompletedIds }, now)
   }
 
   if (entry.seriesId) {
@@ -802,7 +896,13 @@ export function tasksDueOnDay(state: DailyTasksState, now: Date = new Date()): D
 /** Open tasks whose scheduled date is before this local day. */
 export function overdueTasks(state: DailyTasksState, now: Date = new Date()): DailyTask[] {
   const key = todayKey(now)
-  return sortTasks(state.tasks.filter(task => taskScheduledKey(task, now) < key))
+  return sortTasks(
+    state.tasks.filter(task => {
+      if (taskScheduledKey(task, now) >= key) return false
+      if (isRepeatingTask(task) && !isTaskActiveOnDate(task, now)) return false
+      return true
+    }),
+  )
 }
 
 /** Open tasks scheduled on an exact local day (agenda). */
