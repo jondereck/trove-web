@@ -1,0 +1,186 @@
+.promptBtn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--trove-border);
+  background: var(--trove-card);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  margin-bottom: 18px;
+}
+
+.promptBtn:hover,
+.promptBtnEmphasized {
+  border-color: var(--trove-accent-border);
+  background: var(--trove-accent-soft);
+}
+
+.promptIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--trove-card);
+  color: var(--trove-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.promptCopy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.promptTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--trove-text);
+}
+
+.promptSub {
+  font-size: 12.5px;
+  color: var(--trove-text-sub);
+}
+
+.arrow {
+  color: var(--trove-accent);
+  flex-shrink: 0;
+}
+
+.card {
+  background: var(--trove-card);
+  border: 1px solid var(--trove-accent-border);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+  margin-bottom: 20px;
+  display: grid;
+  gap: 12px;
+}
+
+.loadingWrap {
+  padding: 4px 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--trove-accent);
+}
+
+.closeBtn {
+  border: none;
+  background: transparent;
+  color: var(--trove-muted);
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.closeBtn:hover {
+  background: var(--trove-bg);
+  color: var(--trove-text);
+}
+
+.answer {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--trove-text);
+}
+
+.errorText {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--trove-text-sub);
+}
+
+.retryBtn {
+  justify-self: start;
+  border: none;
+  background: var(--trove-accent-soft);
+  color: var(--trove-accent);
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.citations {
+  border-top: 1px solid var(--trove-border);
+  padding-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.citationsLabel {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--trove-muted);
+}
+
+.citationList {
+  display: grid;
+  gap: 6px;
+}
+
+.citationRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--trove-bg);
+  text-decoration: none;
+  color: inherit;
+}
+
+.citationRow:hover .citationTitle {
+  color: var(--trove-accent);
+}
+
+.citationIcon {
+  color: var(--trove-accent);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.citationTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--trove-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  color: var(--trove-muted);
+  flex-shrink: 0;
+}

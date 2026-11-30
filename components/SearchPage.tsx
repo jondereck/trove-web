@@ -1,11 +1,14 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import AppShell from '@/components/AppShell'
+import AskTroveCard from '@/components/AskTroveCard'
 import CollectionCard from '@/components/CollectionCard'
 import DemoBanner from '@/components/DemoBanner'
 import TroveLoader from '@/components/TroveLoader'
 import SaveList from '@/components/SaveList'
+import { askTroveWeb } from '@/lib/aiSuggest'
+import { filterAskEligibleSaves, looksLikeQuestion, type AskTroveResult } from '@/lib/askTroveCore'
 import { attachSaveCounts } from '@/lib/collections'
 import { createClient } from '@/lib/supabase/client'
 import {
@@ -42,6 +45,17 @@ export default function SearchPage() {
     saves: [],
     collections: [],
   })
+  const [askLoading, setAskLoading] = useState(false)
+  const [askResult, setAskResult] = useState<AskTroveResult | null>(null)
+  const [askError, setAskError] = useState('')
+  const askRequestRef = useRef(0)
+
+  useEffect(() => {
+    askRequestRef.current += 1
+    setAskLoading(false)
+    setAskResult(null)
+    setAskError('')
+  }, [query])
 
   useEffect(() => {
     const q = debouncedQuery.trim()
@@ -104,6 +118,45 @@ export default function SearchPage() {
   const showEmpty = hasQuery && !searchLoading && !searchError
     && results.saves.length === 0 && results.collections.length === 0
 
+  const dismissAsk = () => {
+    askRequestRef.current += 1
+    setAskLoading(false)
+    setAskResult(null)
+    setAskError('')
+  }
+
+  const handleAsk = async () => {
+    const q = query.trim()
+    if (!q) return
+    const reqId = ++askRequestRef.current
+    setAskLoading(true)
+    setAskError('')
+    setAskResult(null)
+    try {
+      let candidates = filterAskEligibleSaves(results.saves, 10)
+      let userId: string | null = null
+      if (mode === 'cloud') {
+        const supabase = createClient()
+        const [{ data: { user } }, cloudHits] = await Promise.all([
+          supabase.auth.getUser(),
+          candidates.length < 6 ? searchCloudSaves(supabase, q).catch(() => []) : Promise.resolve([]),
+        ])
+        userId = user?.id ?? null
+        candidates = filterAskEligibleSaves([...candidates, ...cloudHits], 10)
+      } else if (candidates.length < 6) {
+        candidates = filterAskEligibleSaves([...candidates, ...searchLocalSaves(saves, q)], 10)
+      }
+      const res = await askTroveWeb(q, candidates, userId)
+      if (reqId !== askRequestRef.current) return
+      setAskResult(res)
+    } catch (e) {
+      if (reqId !== askRequestRef.current) return
+      setAskError(e instanceof Error ? e.message : 'Could not ask Trove right now.')
+    } finally {
+      if (reqId === askRequestRef.current) setAskLoading(false)
+    }
+  }
+
   const hint = useMemo(() => {
     if (mode === 'demo') return 'Search within the demo library'
     if (mode === 'import') return 'Search within your imported file'
@@ -131,6 +184,19 @@ export default function SearchPage() {
 
       {sessionError ? <p className={styles.error}>{sessionError}</p> : null}
       {searchError ? <p className={styles.error}>{searchError}</p> : null}
+
+      {hasQuery ? (
+        <AskTroveCard
+          query={query.trim()}
+          emphasized={looksLikeQuestion(query)}
+          loading={askLoading}
+          result={askResult}
+          error={askError}
+          onAsk={() => void handleAsk()}
+          onDismiss={dismissAsk}
+        />
+      ) : null}
+
       {searchLoading ? <TroveLoader compact label="Searching…" /> : null}
 
       {showEmpty ? (

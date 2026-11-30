@@ -1,5 +1,12 @@
-import type { Collection, OGMetadata } from './types'
+import type { Collection, OGMetadata, Save } from './types'
 import { siteUrl } from './env'
+import {
+  ASK_TROVE_SYSTEM_PROMPT,
+  buildAskPrompt,
+  filterAskEligibleSaves,
+  parseAskResponse,
+  type AskTroveResult,
+} from './askTroveCore'
 
 export type AISuggestion = {
   collection: string
@@ -141,4 +148,25 @@ export async function suggestNoteTitle(
     maxTokens: 32,
   })
   return text.trim().replace(/^["']|["']$/g, '').slice(0, 80)
+}
+
+export async function askTroveWeb(
+  question: string,
+  retrievedSaves: readonly Save[],
+  userId?: string | null,
+): Promise<AskTroveResult> {
+  const eligible = filterAskEligibleSaves(retrievedSaves, 10)
+  if (eligible.length === 0) {
+    return {
+      answer: "I couldn't find matching items in your library for that question.",
+      citations: [],
+    }
+  }
+  const raw = await callAiProxy({
+    system: ASK_TROVE_SYSTEM_PROMPT,
+    user: buildAskPrompt(question, eligible),
+    userId,
+    maxTokens: 420,
+  })
+  return parseAskResponse(raw, eligible)
 }
