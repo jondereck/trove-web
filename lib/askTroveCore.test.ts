@@ -3,9 +3,12 @@ import { describe, it } from 'node:test'
 import type { Save } from './types'
 import {
   buildAskPrompt,
+  extractAskSearchTerms,
   filterAskEligibleSaves,
   looksLikeQuestion,
   parseAskResponse,
+  questionMentionsTrackerIntent,
+  rankAskCandidates,
 } from './askTroveCore'
 
 function save(partial: Partial<Save> & Pick<Save, 'id'>): Save {
@@ -23,8 +26,44 @@ function save(partial: Partial<Save> & Pick<Save, 'id'>): Save {
 describe('askTroveCore', () => {
   it('detects English and Taglish questions', () => {
     assert.equal(looksLikeQuestion('kailan change oil ko?'), true)
+    assert.equal(looksLikeQuestion('magkano yung internet bill ko'), true)
     assert.equal(looksLikeQuestion('what did i save about expo'), true)
     assert.equal(looksLikeQuestion('expo'), false)
+  })
+
+  it('extracts Taglish keywords, detects tracker intent, and ranks OR-matched candidates', () => {
+    assert.deepEqual(
+      extractAskSearchTerms('magkano yung internet bill ko?'),
+      ['internet', 'bill'],
+    )
+    assert.equal(questionMentionsTrackerIntent('magkano yung internet bill ko?'), true)
+
+    const pldt = save({
+      id: 'pldt',
+      type: 'tracker',
+      title: 'PLDT Fiber Internet',
+      tags: ['bills'],
+      content: JSON.stringify({
+        type: 'renewal',
+        metric: { label: 'Monthly bill', unit: '₱' },
+        records: [{ id: 'r1', at: '2026-11-05T09:00:00.000Z', label: 'Nov bill', metricValue: 1699 }],
+      }),
+    })
+    const vaultBill = save({
+      id: 'v-bill',
+      type: 'note',
+      title: 'Internet bill PIN',
+      content: 'Internet bill PIN 9999',
+      is_vault: true,
+    })
+    const unrelated = save({ id: 'other', title: 'Ramen spots in Makati' })
+
+    const ranked = rankAskCandidates([unrelated, vaultBill, pldt], 'magkano yung internet bill ko?')
+    assert.deepEqual(ranked.map(s => s.id), ['pldt'])
+
+    const prompt = buildAskPrompt('magkano yung internet bill ko?', ranked, new Date('2026-11-30T00:00:00Z'))
+    assert.equal(prompt.includes('1,699'), true)
+    assert.equal(prompt.includes('Nov bill'), true)
   })
 
   it('excludes vault saves from prompt and citations', () => {

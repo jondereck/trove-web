@@ -36,7 +36,7 @@ import { consumeLibraryFilterIntent } from '@/lib/libraryFilterIntent'
 import { libraryHref, parseLibraryFilterParam } from '@/lib/libraryFilterUrl'
 import { localDaySeed, pickRediscoverSave } from '@/lib/rediscover'
 import type { LibraryFilter } from '@/lib/libraryFilters'
-import { fetchCloudLibraryStats } from '@/lib/library'
+import { fetchCloudLibrarySavesPage, fetchCloudLibraryStats } from '@/lib/library'
 import { createClient } from '@/lib/supabase/client'
 import { countsByType } from '@/lib/libraryCore'
 import { searchCloudSaves, searchLocalSaves } from '@/lib/search'
@@ -60,6 +60,7 @@ export default function LibraryPage() {
   const [busy, setBusy] = useState(false)
   const [rediscoverDismissedToday, setRediscoverDismissedToday] = useState(false)
   const [rediscoverOffset, setRediscoverOffset] = useState(0)
+  const [rediscoverPool, setRediscoverPool] = useState<Save[]>([])
 
   useEffect(() => {
     try {
@@ -71,6 +72,20 @@ export default function LibraryPage() {
       // ignore storage errors
     }
   }, [])
+
+  useEffect(() => {
+    if (sessionLoading || sessionError || mode !== 'cloud' || rediscoverDismissedToday) return
+    let cancelled = false
+    const supabase = createClient()
+    void fetchCloudLibrarySavesPage(supabase, 0, 60, 'unread')
+      .then(page => {
+        if (!cancelled) setRediscoverPool(page.saves)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [sessionLoading, sessionError, mode, rediscoverDismissedToday])
 
   useEffect(() => {
     if (searchParams.get('signed_in') !== '1') return
@@ -218,6 +233,18 @@ export default function LibraryPage() {
     }
   }
 
+  const rediscoverCandidatesPool = useMemo(() => {
+    const base = mode === 'cloud' ? [...saves, ...rediscoverPool] : [...localSaves, ...saves]
+    const seen = new Set<string>()
+    const deduped: Save[] = []
+    for (const s of base) {
+      if (!s?.id || seen.has(s.id)) continue
+      seen.add(s.id)
+      deduped.push(s)
+    }
+    return deduped
+  }, [mode, saves, rediscoverPool, localSaves])
+
   const handleBulkDelete = () => {
     if (
       !window.confirm(
@@ -227,21 +254,25 @@ export default function LibraryPage() {
       return
     }
     void runBulk(async () => {
+      const deletedIds = new Set(selection.selectedIds)
       const supabase = createClient()
-      await Promise.all([...selection.selectedIds].map(id => deleteSave(supabase, id)))
-      removeSaves(selection.selectedIds)
+      await Promise.all([...deletedIds].map(id => deleteSave(supabase, id)))
+      removeSaves(deletedIds)
+      setRediscoverPool(prev => prev.filter(s => !deletedIds.has(s.id)))
     })
   }
 
   const handleBulkMove = (collectionId: string) => {
     void runBulk(async () => {
+      const movedIds = new Set(selection.selectedIds)
       const supabase = createClient()
       await Promise.all(
-        [...selection.selectedIds].map(id =>
+        [...movedIds].map(id =>
           updateSave(supabase, id, { collection_id: collectionId, is_inbox: false }),
         ),
       )
-      removeSaves(selection.selectedIds)
+      removeSaves(movedIds)
+      setRediscoverPool(prev => prev.filter(s => !movedIds.has(s.id)))
     })
   }
 
@@ -284,13 +315,17 @@ export default function LibraryPage() {
 
   const handleBulkRead = () => {
     void runBulk(async () => {
+      const ids = new Set(selection.selectedIds)
       const supabase = createClient()
       await Promise.all(
-        [...selection.selectedIds].map(id =>
+        [...ids].map(id =>
           updateSave(supabase, id, { is_viewed: readAction.is_viewed }, { bump: false }),
         ),
       )
-      patchSaves(selection.selectedIds, { is_viewed: readAction.is_viewed })
+      patchSaves(ids, { is_viewed: readAction.is_viewed })
+      setRediscoverPool(prev =>
+        prev.map(s => (ids.has(s.id) ? { ...s, is_viewed: readAction.is_viewed } : s)),
+      )
     })
   }
 
@@ -346,7 +381,7 @@ export default function LibraryPage() {
               {!selection.active && !isSearching ? <DailyTasksStrip /> : null}
               {!selection.active && !isSearching && filter === 'all' && !rediscoverDismissedToday
                 ? (() => {
-                    const hit = pickRediscoverSave(saves, { offset: rediscoverOffset })
+                    const hit = pickRediscoverSave(rediscoverCandidatesPool, { offset: rediscoverOffset })
                     if (!hit) return null
                     return (
                       <RediscoverCard

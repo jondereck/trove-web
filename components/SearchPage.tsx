@@ -8,8 +8,15 @@ import DemoBanner from '@/components/DemoBanner'
 import TroveLoader from '@/components/TroveLoader'
 import SaveList from '@/components/SaveList'
 import { askTroveWeb } from '@/lib/aiSuggest'
-import { filterAskEligibleSaves, looksLikeQuestion, type AskTroveResult } from '@/lib/askTroveCore'
+import {
+  extractAskSearchTerms,
+  looksLikeQuestion,
+  questionMentionsTrackerIntent,
+  rankAskCandidates,
+  type AskTroveResult,
+} from '@/lib/askTroveCore'
 import { attachSaveCounts } from '@/lib/collections'
+import { fetchCloudLibrarySavesPage } from '@/lib/library'
 import { createClient } from '@/lib/supabase/client'
 import {
   searchCloudCollections,
@@ -133,19 +140,48 @@ export default function SearchPage() {
     setAskError('')
     setAskResult(null)
     try {
-      let candidates = filterAskEligibleSaves(results.saves, 10)
+      const terms = extractAskSearchTerms(q)
+      const wantsTracker = questionMentionsTrackerIntent(q)
+      const queries = terms.length > 0 ? terms.slice(0, 3) : [q]
+
       let userId: string | null = null
+      let candidates: typeof saves = []
+
       if (mode === 'cloud') {
         const supabase = createClient()
-        const [{ data: { user } }, cloudHits] = await Promise.all([
+        const [{ data: { user } }, termBatches, trackerPage] = await Promise.all([
           supabase.auth.getUser(),
-          candidates.length < 6 ? searchCloudSaves(supabase, q).catch(() => []) : Promise.resolve([]),
+          Promise.all(
+            queries.map(term => searchCloudSaves(supabase, term).catch(() => [])),
+          ),
+          wantsTracker
+            ? fetchCloudLibrarySavesPage(supabase, 0, 60, 'tracker').catch(() => null)
+            : Promise.resolve(null),
         ])
         userId = user?.id ?? null
-        candidates = filterAskEligibleSaves([...candidates, ...cloudHits], 10)
-      } else if (candidates.length < 6) {
-        candidates = filterAskEligibleSaves([...candidates, ...searchLocalSaves(saves, q)], 10)
+        let trackerSaves = trackerPage?.saves ?? []
+        const seen = new Set<string>()
+        const merged = [...results.saves, ...termBatches.flat(), ...trackerSaves, ...saves].filter(s => {
+          if (!s?.id || seen.has(s.id)) return false
+          seen.add(s.id)
+          return true
+        })
+        if (!wantsTracker && merged.length < 6) {
+          const extra = await fetchCloudLibrarySavesPage(supabase, 0, 60, 'tracker').catch(() => null)
+          if (extra?.saves.length) {
+            for (const s of extra.saves) {
+              if (s?.id && !seen.has(s.id)) {
+                seen.add(s.id)
+                merged.push(s)
+              }
+            }
+          }
+        }
+        candidates = rankAskCandidates(merged, q, 10)
+      } else {
+        candidates = rankAskCandidates([...results.saves, ...saves], q, 10)
       }
+
       const res = await askTroveWeb(q, candidates, userId)
       if (reqId !== askRequestRef.current) return
       setAskResult(res)

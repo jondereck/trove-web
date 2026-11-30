@@ -2,6 +2,21 @@ import type { Save } from './types'
 import { plainTextFromMarkdown } from './saveCardLayout'
 import { formatDate, formatMetricValue, formatTrackerSummary, readTracker } from './tracker'
 
+function trackerSearchHaystack(save: Save): string {
+  if (save.type !== 'tracker') return ''
+  const parts: string[] = []
+  const data = readTracker(save)
+  if (!data) return save.content?.trim() ?? ''
+  if (data.metric?.label) parts.push(data.metric.label)
+  if (data.metric?.unit) parts.push(data.metric.unit)
+  for (const rec of data.records ?? []) {
+    if (rec.label) parts.push(rec.label)
+    if (rec.note) parts.push(rec.note)
+    if (rec.metricValue != null) parts.push(String(rec.metricValue))
+  }
+  return parts.join('\n')
+}
+
 export type AskTroveResult = {
   answer: string
   citations: Save[]
@@ -18,7 +33,26 @@ RULES:
 {"answer":"...","citationIds":["id1","id2"]}`
 
 const QUESTION_START_RE =
-  /^(what|when|where|which|who|whom|whose|how|why|find|show|list|compare|summarize|do\s+i|did\s+i|have\s+i|can\s+i|is\s+there|are\s+there|ano|saan|kailan|sino|paano|ilan|alin|meron|may)\b/i
+  /^(what|when|where|which|who|whom|whose|how|why|find|show|list|compare|summarize|do\s+i|did\s+i|have\s+i|can\s+i|is\s+there|are\s+there|ano|anong|saan|san|nasan|nasaan|kailan|kelan|sino|paano|pano|ilan|ilang|alin|meron|may|magkano)\b/i
+
+const ASK_STOPWORDS = new Set([
+  'magkano', 'yung', 'ung', 'ang', 'ng', 'mga', 'sa', 'ko', 'mo', 'niya', 'namin',
+  'natin', 'nila', 'akin', 'aking', 'sakin', 'ba', 'po', 'na', 'pa', 'lang', 'din',
+  'rin', 'kailan', 'kelan', 'saan', 'san', 'ano', 'anong', 'sino', 'paano', 'pano',
+  'bakit', 'ilan', 'ilang', 'alin', 'meron', 'may', 'mayroon', 'kaya', 'dito',
+  'diyan', 'doon', 'para', 'tungkol', 'nasa', 'nasaan', 'nasan', 'what', 'when',
+  'where', 'which', 'who', 'whom', 'whose', 'how', 'why', 'much', 'many', 'does',
+  'did', 'do', 'have', 'has', 'had', 'was', 'were', 'are', 'is', 'am', 'be',
+  'the', 'this', 'that', 'these', 'those', 'my', 'our', 'your', 'his', 'her',
+  'their', 'for', 'with', 'from', 'about', 'into', 'onto', 'last', 'next',
+  'find', 'show', 'list', 'tell', 'give', 'get', 'please', 'pls', 'saved',
+  'save', 'saves', 'item', 'items', 'trove', 'library', 'can', 'could',
+  'would', 'should', 'there', 'of', 'to', 'in', 'on', 'at', 'by', 'or',
+  'and', 'a', 'an', 'it', 'i', 'me',
+])
+
+const TRACKER_INTENT_RE =
+  /\b(magkano|price|cost|spend|bill|bills|bayad|bayarin|kailan|kelan|due|renew|renewal|subscription|subscriptions|plan|maintenance|routine|warranty|expire|expiration|usage|tracker|trackers|internet|electric|electricity|water|rent|oil)\b/i
 
 export function looksLikeQuestion(query: string): boolean {
   const trimmed = query.trim()
@@ -26,6 +60,20 @@ export function looksLikeQuestion(query: string): boolean {
   if (trimmed.includes('?')) return true
   if (QUESTION_START_RE.test(trimmed)) return true
   return trimmed.split(/\s+/).filter(Boolean).length >= 3
+}
+
+export function extractAskSearchTerms(question: string): string[] {
+  const cleaned = question
+    .replace(/[?!.,;:'"()[\]{}…/\\]+/g, ' ')
+    .toLowerCase()
+    .split(/\s+/)
+    .map(w => w.trim())
+    .filter(w => w.length >= 2 && !ASK_STOPWORDS.has(w))
+  return [...new Set(cleaned)]
+}
+
+export function questionMentionsTrackerIntent(question: string): boolean {
+  return TRACKER_INTENT_RE.test(question)
 }
 
 export function isAskEligibleSave(save: Save | null | undefined): save is Save {
@@ -44,6 +92,51 @@ export function filterAskEligibleSaves(saves: readonly Save[], max = 10): Save[]
     if (out.length >= max) break
   }
   return out
+}
+
+export function rankAskCandidates(
+  saves: readonly Save[],
+  question: string,
+  max = 10,
+): Save[] {
+  const eligible = filterAskEligibleSaves(saves, 500)
+  if (eligible.length === 0) return []
+  const terms = extractAskSearchTerms(question)
+  const wantsTracker = questionMentionsTrackerIntent(question)
+  if (terms.length === 0) return eligible.slice(0, max)
+
+  const scored: Array<{ save: Save; score: number }> = []
+  for (const save of eligible) {
+    const title = (save.title ?? '').toLowerCase()
+    const tags = (save.tags ?? []).map(t => t.trim().toLowerCase())
+    const desc = (save.description ?? '').toLowerCase()
+    const content = (save.content ?? '').toLowerCase()
+    const url = (save.url ?? '').toLowerCase()
+    const trackerText = save.type === 'tracker' ? trackerSearchHaystack(save).toLowerCase() : ''
+
+    let termScore = 0
+    let matchedTerms = 0
+    for (const term of terms) {
+      let hit = 0
+      if (title.includes(term)) hit += 5
+      if (tags.some(t => t.includes(term))) hit += 4
+      if (trackerText && trackerText.includes(term)) hit += 4
+      if (content.includes(term) || desc.includes(term)) hit += 3
+      if (url.includes(term)) hit += 2
+      if (hit > 0) {
+        matchedTerms += 1
+        termScore += hit
+      }
+    }
+    if (matchedTerms === 0) continue
+    const total = termScore + matchedTerms * 4 + (wantsTracker && save.type === 'tracker' ? 1 : 0)
+    scored.push({ save, score: total })
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score || b.save.created_at.localeCompare(a.save.created_at))
+    .slice(0, max)
+    .map(entry => entry.save)
 }
 
 function summarizeNoteForAsk(raw: string): string {
@@ -83,12 +176,32 @@ function summarizeSaveForAsk(save: Save, now: Date): string {
       if (summary.nextLabel) parts.push(`next=${summary.nextLabel}`)
       if (summary.cadenceLabel) parts.push(`cadence=${summary.cadenceLabel}`)
       if (summary.lastRecordLabel) parts.push(`last=${summary.lastRecordLabel}`)
+      if (data.metric?.label) {
+        parts.push(`metric=${data.metric.label}${data.metric.unit ? ` (${data.metric.unit})` : ''}`)
+      }
       if (data.renewal?.amount != null && data.renewal.amount > 0) {
         parts.push(`price=${formatMetricValue(data.renewal.amount, data.renewal.currency || '₱')}`)
       }
       if (data.records[0]?.at) {
         const d = formatDate(data.records[0].at)
         if (d) parts.push(`lastDate=${d}`)
+      }
+      const recentRecords = (data.records ?? [])
+        .slice(0, 3)
+        .map(rec => {
+          const bits: string[] = []
+          const when = formatDate(rec.at)
+          if (when) bits.push(when)
+          if (rec.label) bits.push(rec.label)
+          if (rec.metricValue != null) {
+            bits.push(formatMetricValue(rec.metricValue, data.metric?.unit || ''))
+          }
+          if (rec.note) bits.push(rec.note.replace(/\s+/g, ' ').trim().slice(0, 80))
+          return bits.join(' ')
+        })
+        .filter(Boolean)
+      if (recentRecords.length > 0) {
+        parts.push(`recentRecords=[${recentRecords.join(' | ')}]`)
       }
       lines.push(`summary=${parts.join('; ')}`)
     }

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ChevronRight, CreditCard, Flame, Folder } from 'lucide-react'
+import { ChevronRight, Flame, Folder } from 'lucide-react'
 import {
   Bar,
   BarChart,
@@ -31,13 +31,11 @@ import {
   activityByMonth,
   hasEnoughStats,
   libraryOverview,
-  renewalSpendSummary,
   savesByType,
   topCollections,
   topTags,
   trackerHabitsSummary,
 } from '@/lib/stats'
-import { formatDate, formatMetricValue } from '@/lib/tracker'
 import { useLibrarySaves } from '@/lib/useLibrarySaves'
 import type { Save } from '@/lib/types'
 import styles from './StatisticsPage.module.css'
@@ -107,7 +105,6 @@ export default function StatisticsPage() {
   const tagRows = useMemo(() => topTags(saves), [saves])
   const collectionRows = useMemo(() => topCollections(saves, collections, 5), [saves, collections])
   const trackerSummary = useMemo(() => trackerHabitsSummary(saves), [saves])
-  const renewalSpend = useMemo(() => renewalSpendSummary(saves), [saves])
   const enough = hasEnoughStats(saves)
   const maxCollectionCount = useMemo(
     () => Math.max(1, ...collectionRows.map(c => c.count)),
@@ -224,56 +221,6 @@ export default function StatisticsPage() {
                 </p>
               ) : null}
             </button>
-          ) : null}
-
-          {renewalSpend.activeCount > 0 ? (
-            <section className={styles.card}>
-              <div className={styles.habitsHead}>
-                <div className={styles.habitsTitleWrap}>
-                  <span className={styles.habitsIcon} aria-hidden>
-                    <CreditCard size={16} strokeWidth={2} />
-                  </span>
-                  <div>
-                    <h2 className={styles.cardTitle}>Subscriptions &amp; renewals</h2>
-                    <p className={styles.habitsSub}>
-                      {renewalSpend.activeCount} priced {renewalSpend.activeCount === 1 ? 'renewal' : 'renewals'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className={styles.spendTotals}>
-                {renewalSpend.totalsByCurrency.map(total => (
-                  <div key={total.currency} className={styles.spendRow}>
-                    <span className={`serif ${styles.spendMain}`}>
-                      {formatMetricValue(Math.round(total.monthly), total.currency)}
-                      <span className={styles.spendUnit}> /mo</span>
-                    </span>
-                    <span className={styles.spendAnnual}>
-                      {formatMetricValue(Math.round(total.yearly), total.currency)} /yr
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className={styles.spendList}>
-                {renewalSpend.items.slice(0, 4).map(item => (
-                  <Link key={item.id} href={`/tracker/${item.id}`} className={styles.spendItemRow}>
-                    <div className={styles.spendItemText}>
-                      <span className={styles.spendItemTitle}>{item.title}</span>
-                      <span className={styles.spendItemSub}>
-                        {item.cadenceLabel}
-                        {item.nextDueAt ? ` · Due ${formatDate(item.nextDueAt)}` : ''}
-                      </span>
-                    </div>
-                    <span className={styles.spendItemAmount}>
-                      {formatMetricValue(item.amount, item.currency)}
-                      <ChevronRight size={14} aria-hidden />
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </section>
           ) : null}
 
           {!enough ? (
