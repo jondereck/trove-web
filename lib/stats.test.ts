@@ -5,6 +5,7 @@ import {
   activityByMonth,
   hasEnoughStats,
   libraryOverview,
+  renewalSpendSummary,
   savesByType,
   topCollections,
   topTags,
@@ -141,5 +142,37 @@ describe('stats', () => {
         totalRecords: 3,
       },
     )
+  })
+
+  it('aggregates renewal spend by currency and sorts upcoming renewals', () => {
+    const netflix = JSON.stringify({
+      type: 'renewal',
+      renewal: { amount: 549, currency: '₱', autoRenew: true },
+      rule: { kind: 'interval', time: { every: 1, unit: 'month' } },
+      records: [{ id: 'r1', at: '2026-08-05T09:00:00.000Z' }],
+    })
+    const domain = JSON.stringify({
+      type: 'renewal',
+      renewal: { amount: 12, currency: '$' },
+      rule: { kind: 'interval', time: { every: 1, unit: 'year' } },
+      records: [{ id: 'r2', at: '2026-01-01T09:00:00.000Z' }],
+    })
+    const res = renewalSpendSummary(
+      [
+        save({ id: 'n1', type: 'tracker', title: 'Netflix', content: netflix }),
+        save({ id: 'n2', type: 'tracker', title: 'Domain', content: domain }),
+        save({ id: 'n3', type: 'tracker', title: 'Vault Sub', content: netflix, is_vault: true }),
+      ],
+      new Date('2026-08-15T00:00:00.000Z'),
+    )
+    assert.equal(res.activeCount, 2)
+    assert.deepEqual(res.totalsByCurrency, [
+      { currency: '₱', monthly: 549, yearly: 6588, count: 1 },
+      { currency: '$', monthly: 1, yearly: 12, count: 1 },
+    ])
+    assert.equal(res.items[0]?.id, 'n1')
+    assert.equal(res.items[0]?.cadenceLabel, 'Monthly')
+    assert.equal(res.items[1]?.id, 'n2')
+    assert.equal(res.items[1]?.cadenceLabel, 'Yearly')
   })
 })

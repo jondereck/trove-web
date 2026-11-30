@@ -22,6 +22,7 @@ import type { LibraryViewMode } from '@/components/FilterBar'
 import LibraryHeader from '@/components/LibraryHeader'
 import MoveToCollectionSheet from '@/components/MoveToCollectionSheet'
 import DailyTasksStrip from '@/components/dailyTasks/DailyTasksStrip'
+import RediscoverCard from '@/components/RediscoverCard'
 import SaveBrowseBody from '@/components/SaveBrowseBody'
 import SelectionActionBar from '@/components/SelectionActionBar'
 import SelectionModeHeader from '@/components/SelectionModeHeader'
@@ -33,6 +34,7 @@ import { useSaveSelection } from '@/hooks/useSaveSelection'
 import { greetingForHour } from '@/lib/greeting'
 import { consumeLibraryFilterIntent } from '@/lib/libraryFilterIntent'
 import { libraryHref, parseLibraryFilterParam } from '@/lib/libraryFilterUrl'
+import { localDaySeed, pickRediscoverSave } from '@/lib/rediscover'
 import type { LibraryFilter } from '@/lib/libraryFilters'
 import { fetchCloudLibraryStats } from '@/lib/library'
 import { createClient } from '@/lib/supabase/client'
@@ -56,6 +58,19 @@ export default function LibraryPage() {
   const [addOpen, setAddOpen] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [rediscoverDismissedToday, setRediscoverDismissedToday] = useState(false)
+  const [rediscoverOffset, setRediscoverOffset] = useState(0)
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('trove.rediscover.dismissed.v1')
+      if (!raw) return
+      const parsed = JSON.parse(raw) as { day?: string } | null
+      if (parsed?.day === localDaySeed()) setRediscoverDismissedToday(true)
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
 
   useEffect(() => {
     if (searchParams.get('signed_in') !== '1') return
@@ -329,6 +344,30 @@ export default function LibraryPage() {
           {!searchLoading ? (
             <>
               {!selection.active && !isSearching ? <DailyTasksStrip /> : null}
+              {!selection.active && !isSearching && filter === 'all' && !rediscoverDismissedToday
+                ? (() => {
+                    const hit = pickRediscoverSave(saves, { offset: rediscoverOffset })
+                    if (!hit) return null
+                    return (
+                      <RediscoverCard
+                        save={hit.save}
+                        totalCandidates={hit.totalCandidates}
+                        onNext={() => setRediscoverOffset(o => o + 1)}
+                        onDismiss={() => {
+                          setRediscoverDismissedToday(true)
+                          try {
+                            window.localStorage.setItem(
+                              'trove.rediscover.dismissed.v1',
+                              JSON.stringify({ day: localDaySeed() }),
+                            )
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                      />
+                    )
+                  })()
+                : null}
               <SaveBrowseBody
                 saves={displaySaves}
                 layout={viewMode}

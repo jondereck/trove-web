@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Save, SaveType } from './types'
+import type { Save, SaveType, TrackerData } from './types'
 import { parseSaveRow } from './saves'
+import { normalizeTrackerData, serializeTrackerContent } from './tracker'
 
 export type QuickSaveMeta = {
   tags?: string[]
@@ -136,6 +137,40 @@ export async function insertQuickSaveVideo(
       description: input.description?.trim() || undefined,
       image_url: input.imageUrl ?? undefined,
       ...filingFields(input),
+    })
+    .select()
+    .single()
+
+  if (error) throw error
+  return parseSaveRow(data as Save)
+}
+
+export async function insertQuickSaveTracker(
+  supabase: SupabaseClient,
+  userId: string,
+  input: {
+    title: string
+    tracker: TrackerData
+    description?: string
+    collectionId?: string | null
+    tags?: string[]
+  },
+): Promise<Save> {
+  const title = input.title.trim() || 'Untitled tracker'
+  const normalized = normalizeTrackerData(input.tracker)
+  const content = serializeTrackerContent(normalized)
+
+  const { data, error } = await supabase
+    .from('saves')
+    .insert({
+      user_id: userId,
+      title,
+      type: 'tracker' satisfies SaveType,
+      content,
+      description: input.description?.trim() || undefined,
+      collection_id: input.collectionId ?? null,
+      tags: input.tags ?? [],
+      is_inbox: false,
     })
     .select()
     .single()

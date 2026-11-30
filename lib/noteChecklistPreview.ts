@@ -1,8 +1,11 @@
-const CHECKLIST = /^-\s*\[([ xX])\]\s*(.+)$/
+const CHECKLIST = /^(\s*)([-*]|\d+\.)\s+\[([ xX])\]\s*(.*)$/
 
 export type NoteCardChecklistPreview = {
   visible: { text: string; checked: boolean }[]
   hiddenOpenCount: number
+  tickedCount: number
+  totalCount: number
+  progressPct: number
   tickedLabel: string | null
 }
 
@@ -17,9 +20,11 @@ export function buildNoteCardChecklistPreview(
 
   if (!checks.length) return null
 
-  const open = checks.filter(m => m[1]?.toLowerCase() !== 'x')
+  const open = checks.filter(m => m[3]?.toLowerCase() !== 'x')
   const tickedCount = checks.length - open.length
-  const visible = open.slice(0, limit).map(m => ({ text: m[2]!.trim(), checked: false }))
+  const totalCount = checks.length
+  const progressPct = Math.round((tickedCount / totalCount) * 100)
+  const visible = open.slice(0, limit).map(m => ({ text: m[4]!.trim(), checked: false }))
   const hiddenOpenCount = Math.max(0, open.length - limit)
   const tickedLabel =
     tickedCount <= 0
@@ -28,5 +33,12 @@ export function buildNoteCardChecklistPreview(
         ? '+ 1 ticked item'
         : `+ ${tickedCount} ticked items`
 
-  return { visible, hiddenOpenCount, tickedLabel }
+  return {
+    visible,
+    hiddenOpenCount,
+    tickedCount,
+    totalCount,
+    progressPct,
+    tickedLabel,
+  }
 }

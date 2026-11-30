@@ -1,6 +1,12 @@
-import type { Collection, Save, SaveType } from './types'
+import type { Collection, Save, SaveType, TrackerRule } from './types'
 import { filterLibrarySaves } from './libraryCore'
-import { computeRoutineStats, readTracker } from './tracker'
+import {
+  computeNextDue,
+  computeRoutineStats,
+  getCurrencySymbol,
+  isCurrencyUnit,
+  readTracker,
+} from './tracker'
 
 export type TypeCount = {
   type: SaveType
@@ -37,6 +43,28 @@ export type TrackerHabitsSummary = {
   routineCount: number
   routineAverageOnTimePct: number | null
   totalRecords: number
+}
+
+export type CurrencySpend = {
+  currency: string
+  monthly: number
+  yearly: number
+  count: number
+}
+
+export type UpcomingRenewalItem = {
+  id: string
+  title: string
+  amount: number
+  currency: string
+  cadenceLabel: string
+  nextDueAt: string | null
+}
+
+export type RenewalSpendSummary = {
+  activeCount: number
+  totalsByCurrency: CurrencySpend[]
+  items: UpcomingRenewalItem[]
 }
 
 const TYPE_LABELS: Record<SaveType, string> = {
@@ -183,6 +211,103 @@ export function trackerHabitsSummary(saves: Save[], now = new Date()): TrackerHa
     routineCount,
     routineAverageOnTimePct: rateCount > 0 ? Math.round(rateSum / rateCount) : null,
     totalRecords,
+  }
+}
+
+function formatRenewalCadenceLabel(rule: TrackerRule | undefined): string {
+  if (rule?.kind !== 'interval' || !rule.time) return 'One-time'
+  const { every, unit } = rule.time
+  if (every === 1) {
+    if (unit === 'day') return 'Daily'
+    if (unit === 'week') return 'Weekly'
+    if (unit === 'month') return 'Monthly'
+    if (unit === 'year') return 'Yearly'
+  }
+  return `Every ${every} ${unit}s`
+}
+
+function roundTwo(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+function intervalSpendEquivalent(
+  amount: number,
+  time: { every: number; unit: 'day' | 'week' | 'month' | 'year' } | undefined,
+): { monthly: number; yearly: number } {
+  if (!time || time.every <= 0) return { monthly: 0, yearly: 0 }
+  const { every, unit } = time
+  if (unit === 'day') return { monthly: amount * (30 / every), yearly: amount * (365 / every) }
+  if (unit === 'week') return { monthly: amount * (52 / (12 * every)), yearly: amount * (52 / every) }
+  if (unit === 'month') return { monthly: amount / every, yearly: amount * (12 / every) }
+  return { monthly: amount / (12 * every), yearly: amount / every }
+}
+
+export function renewalSpendSummary(saves: Save[], now = new Date()): RenewalSpendSummary {
+  const lib = filterLibrarySaves(saves)
+  const totalsMap = new Map<string, { monthly: number; yearly: number; count: number }>()
+  const items: UpcomingRenewalItem[] = []
+
+  for (const save of lib) {
+    if (save.type !== 'tracker') continue
+    const data = readTracker(save)
+    if (!data || data.type !== 'renewal') continue
+
+    let amount: number | undefined
+    let rawUnit: string | undefined
+    if (typeof data.renewal?.amount === 'number' && data.renewal.amount > 0) {
+      amount = data.renewal.amount
+      rawUnit = data.renewal.currency || data.metric?.unit || '₱'
+    } else if (
+      isCurrencyUnit(data.metric?.unit) &&
+      typeof data.records[0]?.metricValue === 'number' &&
+      data.records[0].metricValue > 0
+    ) {
+      amount = data.records[0].metricValue
+      rawUnit = data.metric?.unit
+    }
+
+    if (amount == null || !Number.isFinite(amount) || amount <= 0) continue
+    const currency = getCurrencySymbol(rawUnit) || '₱'
+    const time = data.rule?.kind === 'interval' ? data.rule.time : undefined
+    const eq = intervalSpendEquivalent(amount, time)
+
+    const prev = totalsMap.get(currency) ?? { monthly: 0, yearly: 0, count: 0 }
+    totalsMap.set(currency, {
+      monthly: prev.monthly + eq.monthly,
+      yearly: prev.yearly + eq.yearly,
+      count: prev.count + 1,
+    })
+
+    items.push({
+      id: save.id,
+      title: save.title?.trim() || 'Subscription',
+      amount,
+      currency,
+      cadenceLabel: formatRenewalCadenceLabel(data.rule),
+      nextDueAt: computeNextDue(data, now)?.dueAt ?? null,
+    })
+  }
+
+  const totalsByCurrency: CurrencySpend[] = [...totalsMap.entries()]
+    .map(([currency, agg]) => ({
+      currency,
+      monthly: roundTwo(agg.monthly),
+      yearly: roundTwo(agg.yearly),
+      count: agg.count,
+    }))
+    .sort((a, b) => b.count - a.count || b.yearly - a.yearly || a.currency.localeCompare(b.currency))
+
+  items.sort((a, b) => {
+    if (a.nextDueAt && b.nextDueAt) return a.nextDueAt.localeCompare(b.nextDueAt)
+    if (a.nextDueAt) return -1
+    if (b.nextDueAt) return 1
+    return a.title.localeCompare(b.title)
+  })
+
+  return {
+    activeCount: items.length,
+    totalsByCurrency,
+    items,
   }
 }
 

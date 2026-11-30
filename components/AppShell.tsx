@@ -9,7 +9,9 @@ import {
   FolderOpen,
   Inbox,
   LayoutGrid,
+  Search,
 } from 'lucide-react'
+import CommandPalette from '@/components/CommandPalette'
 import { createClient } from '@/lib/supabase/client'
 import { signOutLocal } from '@/lib/auth/oauth'
 import {
@@ -133,6 +135,16 @@ export default function AppShell({ mode, importFileName, children }: Props) {
               <span className={`serif ${styles.wordmark}`}>{BRAND.name}</span>
               <span className={styles.beta}>{BRAND.beta}</span>
             </Link>
+
+            <button
+              type="button"
+              className={styles.cmdBtn}
+              onClick={() => window.dispatchEvent(new Event('trove:open-command-palette'))}
+            >
+              <Search size={14} strokeWidth={2} aria-hidden />
+              <span>Quick jump</span>
+              <kbd className={styles.cmdKbd}>Ctrl K</kbd>
+            </button>
 
             <nav className={styles.nav}>
               {NAV.map(item => (
@@ -270,6 +282,7 @@ export default function AppShell({ mode, importFileName, children }: Props) {
             <SiteFooter />
             <QuickSaveFab mode={mode} />
           </div>
+          <CommandPalette mode={mode} />
         </div>
       </div>
     </>

@@ -45,6 +45,12 @@ export interface TrackerRecord {
   note?: string
 }
 
+export interface TrackerRenewalExtras {
+  amount?: number
+  currency?: string
+  autoRenew?: boolean
+}
+
 export interface TrackerData {
   type?: TrackerType
   metric?: TrackerMetric
@@ -55,6 +61,7 @@ export interface TrackerData {
   reminderHour?: number
   reminderMinute?: number
   records: TrackerRecord[]
+  renewal?: TrackerRenewalExtras
 }
 
 export type EditorFont = 'serif' | 'sans'

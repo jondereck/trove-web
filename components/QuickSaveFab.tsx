@@ -12,6 +12,7 @@ import {
   insertQuickSaveImage,
   insertQuickSaveLink,
   insertQuickSaveNote,
+  insertQuickSaveTracker,
   insertQuickSaveVideo,
   defaultLinkTitle,
 } from '@/lib/quickSave'
@@ -35,13 +36,33 @@ import {
 import { saveDetailHref } from '@/lib/saveDetailCore'
 import { playSuccess } from '@/lib/sounds'
 import type { SessionMode } from '@/lib/sessionMode'
-import type { Collection, SaveType } from '@/lib/types'
+import type { Collection, SaveType, TrackerData, TrackerTimeUnit, TrackerType } from '@/lib/types'
 import MoveToCollectionSheet from './MoveToCollectionSheet'
 import SaveToDestination from './SaveToDestination'
 import TroveLoader from './TroveLoader'
 import styles from './QuickSaveFab.module.css'
 
 type Step = 'input' | 'analyzing' | 'preview'
+type CreateMode = 'save' | 'tracker'
+
+const TRACKER_CHOICES: { id: TrackerType; label: string }[] = [
+  { id: 'routine', label: 'Routine' },
+  { id: 'renewal', label: 'Subscription' },
+  { id: 'maintenance', label: 'Maintenance' },
+  { id: 'expiration', label: 'Expiration' },
+  { id: 'warranty', label: 'Warranty' },
+  { id: 'usage', label: 'Usage' },
+  { id: 'custom', label: 'Custom' },
+]
+
+function futureDateInputValue(daysAhead: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + daysAhead)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
 
 type Draft = {
   url: string
@@ -70,6 +91,7 @@ export default function QuickSaveFab({ mode }: Props) {
   const fileRef = useRef<HTMLInputElement>(null)
 
   const [open, setOpen] = useState(false)
+  const [createMode, setCreateMode] = useState<CreateMode>('save')
   const [step, setStep] = useState<Step>('input')
   const [input, setInput] = useState('')
   const [attachment, setAttachment] = useState<Attachment | null>(null)
@@ -84,10 +106,31 @@ export default function QuickSaveFab({ mode }: Props) {
   const [showMoveTo, setShowMoveTo] = useState(false)
   const [recentIds, setRecentIds] = useState<string[]>([])
 
+  const [trackerTitle, setTrackerTitle] = useState('')
+  const [trackerType, setTrackerType] = useState<TrackerType>('routine')
+  const [trackerEvery, setTrackerEvery] = useState('1')
+  const [trackerUnit, setTrackerUnit] = useState<TrackerTimeUnit>('day')
+  const [customUsesRule, setCustomUsesRule] = useState(false)
+  const [trackerDueDate, setTrackerDueDate] = useState(() => futureDateInputValue(30))
+  const [renewalAmount, setRenewalAmount] = useState('')
+  const [renewalCurrency, setRenewalCurrency] = useState('₱')
+  const [trackerCalendarView, setTrackerCalendarView] = useState(true)
+
   useEffect(() => {
-    const openFromToolbar = () => setOpen(true)
+    const openFromToolbar = () => {
+      setCreateMode('save')
+      setOpen(true)
+    }
+    const openTrackerFromPalette = () => {
+      setCreateMode('tracker')
+      setOpen(true)
+    }
     window.addEventListener('trove:open-quick-save', openFromToolbar)
-    return () => window.removeEventListener('trove:open-quick-save', openFromToolbar)
+    window.addEventListener('trove:open-quick-tracker', openTrackerFromPalette)
+    return () => {
+      window.removeEventListener('trove:open-quick-save', openFromToolbar)
+      window.removeEventListener('trove:open-quick-tracker', openTrackerFromPalette)
+    }
   }, [])
 
   const canSave = mode === 'cloud'
@@ -156,6 +199,7 @@ export default function QuickSaveFab({ mode }: Props) {
   }
 
   const reset = () => {
+    setCreateMode('save')
     setStep('input')
     setInput('')
     clearAttachment()
@@ -166,6 +210,46 @@ export default function QuickSaveFab({ mode }: Props) {
     setSaving(false)
     setTagDraft('')
     setShowTagInput(false)
+    setTrackerTitle('')
+    setTrackerType('routine')
+    setTrackerEvery('1')
+    setTrackerUnit('day')
+    setCustomUsesRule(false)
+    setTrackerDueDate(futureDateInputValue(30))
+    setRenewalAmount('')
+    setRenewalCurrency('₱')
+    setTrackerCalendarView(true)
+  }
+
+  const pickTrackerType = (next: TrackerType) => {
+    setTrackerType(next)
+    setError('')
+    if (next === 'routine') {
+      setTrackerEvery('1')
+      setTrackerUnit('day')
+      setTrackerCalendarView(true)
+    } else if (next === 'renewal') {
+      setTrackerEvery('1')
+      setTrackerUnit('month')
+      setTrackerCalendarView(false)
+    } else if (next === 'maintenance') {
+      setTrackerEvery('3')
+      setTrackerUnit('month')
+      setTrackerCalendarView(false)
+    } else if (next === 'expiration') {
+      setTrackerDueDate(futureDateInputValue(30))
+      setTrackerCalendarView(false)
+    } else if (next === 'warranty') {
+      setTrackerDueDate(futureDateInputValue(365))
+      setTrackerCalendarView(false)
+    } else if (next === 'custom') {
+      setCustomUsesRule(false)
+      setTrackerEvery('1')
+      setTrackerUnit('week')
+      setTrackerCalendarView(true)
+    } else {
+      setTrackerCalendarView(false)
+    }
   }
 
   const close = () => {
@@ -177,13 +261,15 @@ export default function QuickSaveFab({ mode }: Props) {
     if (!open || !canSave) return
     let cancelled = false
     void (async () => {
-      try {
-        const text = (await navigator.clipboard.readText())?.trim()
-        if (!cancelled && text) {
-          setInput(current => (current.trim() ? current : text))
+      if (createMode === 'save') {
+        try {
+          const text = (await navigator.clipboard.readText())?.trim()
+          if (!cancelled && text) {
+            setInput(current => (current.trim() ? current : text))
+          }
+        } catch {
+          // clipboard permission denied
         }
-      } catch {
-        // clipboard permission denied
       }
       try {
         const supabase = createClient()
@@ -196,7 +282,7 @@ export default function QuickSaveFab({ mode }: Props) {
     return () => {
       cancelled = true
     }
-  }, [open, canSave])
+  }, [open, canSave, createMode])
 
   const setMediaAttachment = (kind: 'image' | 'video', file: File) => {
     clearAttachment()
@@ -447,6 +533,83 @@ export default function QuickSaveFab({ mode }: Props) {
     }
   }
 
+  const handleCreateTracker = async () => {
+    if (!canSave || saving) return
+    const title = trackerTitle.trim()
+    if (!title) {
+      setError('Give your tracker a title.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    try {
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) throw new Error('Sign in with Trove Cloud to create a tracker.')
+
+      let collectionId: string | null = null
+      if (selectedCollection) {
+        const match = collections.find(c => c.name === selectedCollection)
+        collectionId = match?.id ?? (await upsertCollectionByName(supabase, user.id, selectedCollection))
+      }
+
+      const nowIso = new Date().toISOString()
+      let rule: TrackerData['rule']
+      if (
+        trackerType === 'routine' ||
+        trackerType === 'renewal' ||
+        trackerType === 'maintenance' ||
+        (trackerType === 'custom' && customUsesRule)
+      ) {
+        const every = Math.max(1, Math.floor(Number(trackerEvery) || 1))
+        rule = {
+          kind: 'interval',
+          time: {
+            every,
+            unit: trackerUnit,
+            anchorAt: nowIso,
+            ...(trackerType === 'routine' ? { scheduleMode: 'from_done' as const } : {}),
+          },
+        }
+      } else if (trackerType === 'expiration' || trackerType === 'warranty') {
+        const parsedMs = Date.parse(`${trackerDueDate}T12:00:00`)
+        const dueAt = Number.isFinite(parsedMs) ? new Date(parsedMs).toISOString() : nowIso
+        rule = { kind: 'deadline', dueAt }
+      }
+
+      const parsedAmount = Number(renewalAmount.replace(/,/g, '').trim())
+      const renewal =
+        trackerType === 'renewal' && Number.isFinite(parsedAmount) && parsedAmount > 0
+          ? { amount: parsedAmount, currency: renewalCurrency }
+          : undefined
+
+      const payload: TrackerData = {
+        type: trackerType,
+        ...(rule ? { rule } : {}),
+        ...(trackerCalendarView ? { calendarView: true } : {}),
+        ...(renewal ? { renewal } : {}),
+        records:
+          trackerType === 'usage' || trackerType === 'renewal' || trackerType === 'maintenance'
+            ? [{ id: crypto.randomUUID(), at: nowIso }]
+            : [],
+      }
+
+      const created = await insertQuickSaveTracker(supabase, user.id, {
+        title,
+        tracker: payload,
+        collectionId,
+      })
+
+      playSuccess()
+      close()
+      router.push(`/tracker/${created.id}`)
+      router.refresh()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not create tracker.')
+      setSaving(false)
+    }
+  }
+
   const removeTag = (tag: string) => {
     setDraft(d => (d ? { ...d, tags: d.tags.filter(t => t !== tag) } : d))
   }
@@ -604,7 +767,198 @@ export default function QuickSaveFab({ mode }: Props) {
               </>
             ) : (
               <>
-                <h2 id="quick-save-title">Quick Save</h2>
+                <div className={styles.modeHead}>
+                  <h2 id="quick-save-title">
+                    {createMode === 'tracker' ? 'New tracker' : 'Quick Save'}
+                  </h2>
+                  <div className={styles.modeTabs} role="tablist" aria-label="Create mode">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={createMode === 'save'}
+                      className={`${styles.modeTab} ${createMode === 'save' ? styles.modeTabActive : ''}`}
+                      onClick={() => {
+                        setCreateMode('save')
+                        setError('')
+                      }}
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={createMode === 'tracker'}
+                      className={`${styles.modeTab} ${createMode === 'tracker' ? styles.modeTabActive : ''}`}
+                      onClick={() => {
+                        setCreateMode('tracker')
+                        setError('')
+                      }}
+                    >
+                      Tracker
+                    </button>
+                  </div>
+                </div>
+
+                {createMode === 'tracker' ? (
+                  <>
+                    <p className={styles.hint}>
+                      Track daily routines, subscriptions, maintenance, expirations, or log-only habits.
+                    </p>
+
+                    <label className={styles.field}>
+                      Title
+                      <input
+                        type="text"
+                        value={trackerTitle}
+                        onChange={e => setTrackerTitle(e.target.value)}
+                        placeholder="e.g. Take vitamins, Netflix, Change oil"
+                        autoFocus
+                      />
+                    </label>
+
+                    <p className={styles.sectionLabel}>Type</p>
+                    <div className={styles.chipRow}>
+                      {TRACKER_CHOICES.map(choice => {
+                        const on = trackerType === choice.id
+                        return (
+                          <button
+                            key={choice.id}
+                            type="button"
+                            className={on ? styles.chipOn : styles.chip}
+                            onClick={() => pickTrackerType(choice.id)}
+                          >
+                            {choice.label}
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    {trackerType === 'custom' ? (
+                      <div className={styles.chipRow}>
+                        <button
+                          type="button"
+                          className={!customUsesRule ? styles.chipOn : styles.chip}
+                          onClick={() => setCustomUsesRule(false)}
+                        >
+                          Rule: None (log only)
+                        </button>
+                        <button
+                          type="button"
+                          className={customUsesRule ? styles.chipOn : styles.chip}
+                          onClick={() => setCustomUsesRule(true)}
+                        >
+                          Repeating interval
+                        </button>
+                      </div>
+                    ) : null}
+
+                    {trackerType === 'routine' ||
+                    trackerType === 'renewal' ||
+                    trackerType === 'maintenance' ||
+                    (trackerType === 'custom' && customUsesRule) ? (
+                      <div className={styles.field}>
+                        <span>Repeat every</span>
+                        <div className={styles.inlineRow}>
+                          <input
+                            type="number"
+                            min={1}
+                            value={trackerEvery}
+                            onChange={e => setTrackerEvery(e.target.value)}
+                            className={styles.numInput}
+                          />
+                          <select
+                            value={trackerUnit}
+                            onChange={e => setTrackerUnit(e.target.value as TrackerTimeUnit)}
+                            className={styles.selectInput}
+                          >
+                            <option value="day">day(s)</option>
+                            <option value="week">week(s)</option>
+                            <option value="month">month(s)</option>
+                            <option value="year">year(s)</option>
+                          </select>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {trackerType === 'expiration' || trackerType === 'warranty' ? (
+                      <label className={styles.field}>
+                        Due date
+                        <input
+                          type="date"
+                          value={trackerDueDate}
+                          onChange={e => setTrackerDueDate(e.target.value)}
+                        />
+                      </label>
+                    ) : null}
+
+                    {trackerType === 'renewal' ? (
+                      <div className={styles.field}>
+                        <span>Amount (optional — shown in Statistics)</span>
+                        <div className={styles.inlineRow}>
+                          <select
+                            value={renewalCurrency}
+                            onChange={e => setRenewalCurrency(e.target.value)}
+                            className={styles.currencySelect}
+                          >
+                            <option value="₱">₱ PHP</option>
+                            <option value="$">$ USD</option>
+                            <option value="€">€ EUR</option>
+                            <option value="£">£ GBP</option>
+                          </select>
+                          <input
+                            type="number"
+                            step="any"
+                            min={0}
+                            value={renewalAmount}
+                            onChange={e => setRenewalAmount(e.target.value)}
+                            placeholder="e.g. 549"
+                            className={styles.amountInput}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <label className={styles.checkToggle}>
+                      <input
+                        type="checkbox"
+                        checked={trackerCalendarView}
+                        onChange={e => setTrackerCalendarView(e.target.checked)}
+                      />
+                      <span>Calendar view (show dots for logged days)</span>
+                    </label>
+
+                    <SaveToDestination
+                      destination={pickedDest}
+                      subtitle={selectedCollection ? 'Collection' : 'Library'}
+                      fallbackLabel="Library (no folder)"
+                      recentFolders={recentFolders}
+                      onOpenPicker={() => setShowMoveTo(true)}
+                      onPickRecent={folder => {
+                        recordCollectionUse(folder.id)
+                        setRecentIds(getRecentCollectionIds())
+                        const col = collections.find(c => c.id === folder.id)
+                        if (col) setSelectedCollection(col.name)
+                      }}
+                    />
+
+                    {error ? <p className={styles.error}>{error}</p> : null}
+
+                    <div className={styles.actions}>
+                      <button type="button" className={styles.secondaryBtn} disabled={saving} onClick={close}>
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.primaryBtn}
+                        disabled={saving || !trackerTitle.trim()}
+                        onClick={() => void handleCreateTracker()}
+                      >
+                        {saving ? 'Creating…' : 'Create tracker'}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
                 <p className={styles.hint}>
                   Save links, notes, and photos for later — same as Trove mobile.
                 </p>
@@ -745,6 +1099,8 @@ export default function QuickSaveFab({ mode }: Props) {
                     Save
                   </button>
                 </div>
+                  </>
+                )}
               </>
             )}
           </div>

@@ -20,8 +20,39 @@
   padding: 28px 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 20px;
   overflow: hidden;
+}
+
+.cmdBtn {
+  width: 100%;
+  border: 1px solid var(--trove-border);
+  background: var(--trove-bg);
+  color: var(--trove-text-sub);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cmdBtn:hover {
+  border-color: var(--trove-accent-border);
+  color: var(--trove-text);
+}
+
+.cmdKbd {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--trove-card);
+  border: 1px solid var(--trove-border);
+  color: var(--trove-muted);
 }
 
 .brand {

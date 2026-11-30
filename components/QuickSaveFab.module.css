@@ -327,3 +327,81 @@
   background: var(--trove-card);
   color: var(--trove-text);
 }
+
+.modeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.modeHead h2 {
+  margin: 0;
+}
+
+.modeTabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--trove-bg);
+  border: 1px solid var(--trove-border);
+  gap: 2px;
+}
+
+.modeTab {
+  border: none;
+  background: transparent;
+  color: var(--trove-text-sub);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.modeTabActive {
+  background: var(--trove-card);
+  color: var(--trove-accent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.inlineRow {
+  display: flex;
+  gap: 8px;
+}
+
+.numInput {
+  width: 90px;
+}
+
+.selectInput,
+.currencySelect {
+  border: 1px solid var(--trove-border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  font-size: 14px;
+  background: var(--trove-bg);
+  color: var(--trove-text);
+}
+
+.selectInput,
+.amountInput {
+  flex: 1;
+}
+
+.checkToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--trove-text-sub);
+  margin: 6px 0 14px;
+  cursor: pointer;
+}
+
+.checkToggle input {
+  accent-color: var(--trove-accent);
+  width: 15px;
+  height: 15px;
+}

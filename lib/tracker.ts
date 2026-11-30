@@ -11,6 +11,7 @@ import type {
   TrackerData,
   TrackerMetric,
   TrackerRecord,
+  TrackerRenewalExtras,
   TrackerRule,
   TrackerTimeUnit,
   TrackerType,
@@ -153,6 +154,27 @@ export function trackerTypeLabel(type: TrackerType | undefined): string {
   return id.toUpperCase()
 }
 
+export function renewalAmountFromMetricLabel(metric?: TrackerMetric): number | undefined {
+  if (!metric || !isCurrencyUnit(metric.unit)) return undefined
+  const parsed = Number(metric.label.replace(/,/g, '').trim())
+  if (!Number.isFinite(parsed)) return undefined
+  return parsed
+}
+
+function normalizeRenewalExtras(value: unknown): TrackerRenewalExtras | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const row = value as Record<string, unknown>
+  const amount = toFiniteNumber(row.amount)
+  const currency = typeof row.currency === 'string' ? row.currency.trim() : ''
+  const autoRenew = row.autoRenew === true ? true : row.autoRenew === false ? false : undefined
+  if (amount == null && !currency && autoRenew == null) return undefined
+  return {
+    ...(amount != null ? { amount } : {}),
+    ...(currency ? { currency } : {}),
+    ...(autoRenew != null ? { autoRenew } : {}),
+  }
+}
+
 export function normalizeTrackerData(value: unknown): TrackerData {
   const row = (value && typeof value === 'object' ? value : {}) as Partial<TrackerData>
   const records = Array.isArray(row.records)
@@ -161,9 +183,22 @@ export function normalizeTrackerData(value: unknown): TrackerData {
         .filter((r): r is TrackerRecord => r !== null)
     : []
   const type = normalizeTrackerType(row.type)
+  let metric = normalizeMetric(row.metric)
+  let renewal = normalizeRenewalExtras(row.renewal)
+  if (type === 'renewal') {
+    const typedAmount = renewalAmountFromMetricLabel(metric)
+    if (typedAmount != null && metric) {
+      renewal = {
+        ...(renewal ?? {}),
+        amount: typedAmount,
+        currency: renewal?.currency || getCurrencySymbol(metric.unit) || '₱',
+      }
+      metric = { ...metric, label: 'Amount' }
+    }
+  }
   return {
     ...(type ? { type } : {}),
-    metric: normalizeMetric(row.metric),
+    metric,
     rule: normalizeRule(row.rule),
     ...(row.calendarView === true ? { calendarView: true } : {}),
     ...(row.reminderEnabled === false ? { reminderEnabled: false } : {}),
@@ -171,6 +206,7 @@ export function normalizeTrackerData(value: unknown): TrackerData {
     ...(typeof row.reminderHour === 'number' ? { reminderHour: row.reminderHour } : {}),
     ...(typeof row.reminderMinute === 'number' ? { reminderMinute: row.reminderMinute } : {}),
     records: sortRecords(records),
+    ...(renewal ? { renewal } : {}),
   }
 }
 

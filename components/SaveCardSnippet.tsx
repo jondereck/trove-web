@@ -1,3 +1,4 @@
+import { CheckCircle2 } from 'lucide-react'
 import type { Save } from '@/lib/types'
 import { buildNoteCardChecklistPreview } from '@/lib/noteChecklistPreview'
 import {
@@ -58,8 +59,23 @@ export default function SaveCardSnippet({ save, compact = false }: Props) {
   }
 
   if (checklist) {
+    const complete = checklist.tickedCount === checklist.totalCount && checklist.totalCount > 0
     return (
       <div className={styles.checklistBlock}>
+        <div className={styles.checklistProgress}>
+          <div className={styles.checklistTrack}>
+            <div
+              className={styles.checklistFill}
+              style={{ width: `${checklist.progressPct}%` }}
+            />
+          </div>
+          <span
+            className={`${styles.checklistFraction} ${complete ? styles.checklistFractionDone : ''}`}
+          >
+            {complete ? <CheckCircle2 size={12} strokeWidth={2.2} aria-hidden /> : null}
+            {checklist.tickedCount}/{checklist.totalCount}
+          </span>
+        </div>
         <ul className={styles.checklist}>
           {checklist.visible.map(item => (
             <li key={item.text}>
