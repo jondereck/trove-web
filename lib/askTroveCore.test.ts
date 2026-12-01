@@ -5,6 +5,7 @@ import {
   buildAskPrompt,
   extractAskSearchTerms,
   filterAskEligibleSaves,
+  hasStrongAskLocalMatches,
   looksLikeQuestion,
   parseAskResponse,
   questionMentionsTrackerIntent,
@@ -97,5 +98,35 @@ describe('askTroveCore', () => {
     assert.equal(prompt.includes('- [ ]'), false)
     assert.equal(prompt.includes('☐ Eggs'), true)
     assert.equal(prompt.includes('☑ Coffee'), true)
+  })
+
+  it('matches Taglish internet bill questions via synonyms and tracker fallback while excluding vault', () => {
+    const pldt = save({
+      id: 'pldt-only',
+      type: 'tracker',
+      title: 'PLDT Home Fiber',
+      content: JSON.stringify({
+        type: 'renewal',
+        metric: { label: 'Fiber', unit: '₱' },
+        records: [{ id: 'r1', at: '2026-11-15T09:00:00.000Z', metricValue: 1699 }],
+      }),
+    })
+    const meralco = save({
+      id: 'meralco',
+      type: 'tracker',
+      title: 'Meralco Utility',
+      content: JSON.stringify({
+        type: 'renewal',
+        metric: { label: 'Power', unit: '₱' },
+        records: [{ id: 'r2', at: '2026-11-10T09:00:00.000Z', metricValue: 4100 }],
+      }),
+    })
+    const vaultFiber = save({ id: 'v-fiber', type: 'tracker', title: 'PLDT Secret Account', is_vault: true })
+
+    const ranked = rankAskCandidates([meralco, vaultFiber, pldt], 'magkano yung internet bill ko?')
+    assert.equal(ranked[0]?.id, 'pldt-only')
+    assert.equal(ranked.some(s => s.id === 'v-fiber'), false)
+    assert.equal(hasStrongAskLocalMatches([pldt, meralco], 'magkano yung internet bill ko?'), true)
+    assert.equal(hasStrongAskLocalMatches([save({ id: 'random', title: 'Banana bread' })], 'magkano yung internet bill ko?'), false)
   })
 })

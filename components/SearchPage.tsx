@@ -10,6 +10,7 @@ import SaveList from '@/components/SaveList'
 import { askTroveWeb } from '@/lib/aiSuggest'
 import {
   extractAskSearchTerms,
+  hasStrongAskLocalMatches,
   looksLikeQuestion,
   questionMentionsTrackerIntent,
   rankAskCandidates,
@@ -142,44 +143,44 @@ export default function SearchPage() {
     try {
       const terms = extractAskSearchTerms(q)
       const wantsTracker = questionMentionsTrackerIntent(q)
-      const queries = terms.length > 0 ? terms.slice(0, 3) : [q]
 
       let userId: string | null = null
       let candidates: typeof saves = []
+      const localSeed = [...results.saves, ...saves]
 
       if (mode === 'cloud') {
         const supabase = createClient()
-        const [{ data: { user } }, termBatches, trackerPage] = await Promise.all([
-          supabase.auth.getUser(),
-          Promise.all(
-            queries.map(term => searchCloudSaves(supabase, term).catch(() => [])),
-          ),
-          wantsTracker
-            ? fetchCloudLibrarySavesPage(supabase, 0, 60, 'tracker').catch(() => null)
-            : Promise.resolve(null),
-        ])
-        userId = user?.id ?? null
-        let trackerSaves = trackerPage?.saves ?? []
-        const seen = new Set<string>()
-        const merged = [...results.saves, ...termBatches.flat(), ...trackerSaves, ...saves].filter(s => {
-          if (!s?.id || seen.has(s.id)) return false
-          seen.add(s.id)
-          return true
-        })
-        if (!wantsTracker && merged.length < 6) {
-          const extra = await fetchCloudLibrarySavesPage(supabase, 0, 60, 'tracker').catch(() => null)
-          if (extra?.saves.length) {
-            for (const s of extra.saves) {
-              if (s?.id && !seen.has(s.id)) {
-                seen.add(s.id)
-                merged.push(s)
-              }
-            }
-          }
+        if (hasStrongAskLocalMatches(localSeed, q)) {
+          const { data: { user } } = await supabase.auth.getUser()
+          userId = user?.id ?? null
+          candidates = rankAskCandidates(localSeed, q, 8)
+        } else {
+          const primaryTerm =
+            [...terms].sort((a, b) => b.length - a.length)[0] ?? q
+          const needTrackerPage =
+            wantsTracker && !localSeed.some(s => s.type === 'tracker')
+          const [{ data: { user } }, termHits, trackerPage] = await Promise.all([
+            supabase.auth.getUser(),
+            searchCloudSaves(supabase, primaryTerm).catch(() => []),
+            needTrackerPage
+              ? fetchCloudLibrarySavesPage(supabase, 0, 60, 'tracker').catch(() => null)
+              : Promise.resolve(null),
+          ])
+          userId = user?.id ?? null
+          const seen = new Set<string>()
+          const merged = [
+            ...localSeed,
+            ...termHits,
+            ...(trackerPage?.saves ?? []),
+          ].filter(s => {
+            if (!s?.id || seen.has(s.id)) return false
+            seen.add(s.id)
+            return true
+          })
+          candidates = rankAskCandidates(merged, q, 8)
         }
-        candidates = rankAskCandidates(merged, q, 10)
       } else {
-        candidates = rankAskCandidates([...results.saves, ...saves], q, 10)
+        candidates = rankAskCandidates(localSeed, q, 8)
       }
 
       const res = await askTroveWeb(q, candidates, userId)

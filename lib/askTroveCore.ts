@@ -54,6 +54,29 @@ const ASK_STOPWORDS = new Set([
 const TRACKER_INTENT_RE =
   /\b(magkano|price|cost|spend|bill|bills|bayad|bayarin|kailan|kelan|due|renew|renewal|subscription|subscriptions|plan|maintenance|routine|warranty|expire|expiration|usage|tracker|trackers|internet|electric|electricity|water|rent|oil)\b/i
 
+const ASK_TERM_SYNONYMS: Record<string, readonly string[]> = {
+  internet: ['wifi', 'fiber', 'pldt', 'converge', 'globe', 'broadband', 'isp', 'modem'],
+  wifi: ['internet', 'fiber', 'pldt', 'converge', 'globe', 'modem'],
+  electric: ['meralco', 'electricity', 'power', 'kuryente'],
+  electricity: ['meralco', 'electric', 'power', 'kuryente'],
+  kuryente: ['meralco', 'electric', 'electricity', 'power'],
+  water: ['maynilad', 'manila water', 'primewater', 'tubig'],
+  tubig: ['maynilad', 'manila water', 'primewater', 'water'],
+  bill: ['due', 'payment', 'invoice', 'statement', 'renewal', 'monthly', 'bills'],
+  bills: ['due', 'payment', 'invoice', 'statement', 'renewal', 'monthly', 'bill'],
+  bayad: ['due', 'payment', 'invoice', 'renewal', 'bill', 'monthly'],
+  bayarin: ['due', 'payment', 'invoice', 'renewal', 'bill', 'monthly'],
+  subscription: ['renewal', 'plan', 'monthly', 'yearly', 'netflix', 'spotify', 'youtube', 'icloud'],
+  subscriptions: ['renewal', 'plan', 'monthly', 'yearly', 'netflix', 'spotify', 'youtube', 'icloud'],
+  rent: ['lease', 'condo', 'apartment', 'monthly', 'upa'],
+  upa: ['lease', 'condo', 'apartment', 'rent', 'monthly'],
+  car: ['oil', 'pms', 'tire', 'gas', 'fuel', 'lto', 'registration', 'maintenance'],
+  kotse: ['oil', 'pms', 'tire', 'gas', 'fuel', 'lto', 'registration', 'maintenance'],
+  phone: ['smart', 'globe', 'dito', 'postpaid', 'prepaid', 'sim', 'load'],
+  load: ['smart', 'globe', 'dito', 'postpaid', 'prepaid', 'sim', 'phone'],
+  mobile: ['smart', 'globe', 'dito', 'postpaid', 'prepaid', 'sim', 'phone'],
+}
+
 export function looksLikeQuestion(query: string): boolean {
   const trimmed = query.trim()
   if (!trimmed) return false
@@ -82,7 +105,7 @@ export function isAskEligibleSave(save: Save | null | undefined): save is Save {
   return true
 }
 
-export function filterAskEligibleSaves(saves: readonly Save[], max = 10): Save[] {
+export function filterAskEligibleSaves(saves: readonly Save[], max = 8): Save[] {
   const out: Save[] = []
   const seen = new Set<string>()
   for (const save of saves) {
@@ -97,7 +120,7 @@ export function filterAskEligibleSaves(saves: readonly Save[], max = 10): Save[]
 export function rankAskCandidates(
   saves: readonly Save[],
   question: string,
-  max = 10,
+  max = 8,
 ): Save[] {
   const eligible = filterAskEligibleSaves(saves, 500)
   if (eligible.length === 0) return []
@@ -106,6 +129,7 @@ export function rankAskCandidates(
   if (terms.length === 0) return eligible.slice(0, max)
 
   const scored: Array<{ save: Save; score: number }> = []
+  const matchedIds = new Set<string>()
   for (const save of eligible) {
     const title = (save.title ?? '').toLowerCase()
     const tags = (save.tags ?? []).map(t => t.trim().toLowerCase())
@@ -116,6 +140,7 @@ export function rankAskCandidates(
 
     let termScore = 0
     let matchedTerms = 0
+    let synonymHits = 0
     for (const term of terms) {
       let hit = 0
       if (title.includes(term)) hit += 5
@@ -126,17 +151,66 @@ export function rankAskCandidates(
       if (hit > 0) {
         matchedTerms += 1
         termScore += hit
+        continue
+      }
+      const synonyms = ASK_TERM_SYNONYMS[term]
+      if (synonyms) {
+        const synMatched = synonyms.some(
+          syn =>
+            title.includes(syn) ||
+            tags.some(t => t.includes(syn)) ||
+            (trackerText && trackerText.includes(syn)) ||
+            content.includes(syn) ||
+            desc.includes(syn),
+        )
+        if (synMatched) {
+          synonymHits += 1
+          termScore += 2
+        }
       }
     }
-    if (matchedTerms === 0) continue
-    const total = termScore + matchedTerms * 4 + (wantsTracker && save.type === 'tracker' ? 1 : 0)
+    if (matchedTerms === 0 && synonymHits === 0) continue
+    const total =
+      termScore +
+      matchedTerms * 4 +
+      synonymHits * 1.5 +
+      (wantsTracker && save.type === 'tracker' ? 1 : 0)
     scored.push({ save, score: total })
+    matchedIds.add(save.id)
   }
 
-  return scored
+  const ranked = scored
     .sort((a, b) => b.score - a.score || b.save.created_at.localeCompare(a.save.created_at))
     .slice(0, max)
     .map(entry => entry.save)
+
+  if (wantsTracker && ranked.length < 4) {
+    const extraTrackers = eligible
+      .filter(s => s.type === 'tracker' && !matchedIds.has(s.id))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    for (const tracker of extraTrackers) {
+      if (ranked.length >= max) break
+      ranked.push(tracker)
+    }
+  }
+
+  return ranked
+}
+
+/** True when loaded saves already contain strong Ask Trove matches so we can skip extra fetches. */
+export function hasStrongAskLocalMatches(
+  saves: readonly Save[],
+  question: string,
+): boolean {
+  const candidates = rankAskCandidates(saves, question, 8)
+  if (candidates.length < 2) return false
+  if (questionMentionsTrackerIntent(question)) {
+    return (
+      candidates.some(s => s.type === 'tracker') ||
+      saves.some(s => isAskEligibleSave(s) && s.type === 'tracker')
+    )
+  }
+  return true
 }
 
 function summarizeNoteForAsk(raw: string): string {
@@ -154,9 +228,9 @@ function summarizeNoteForAsk(raw: string): string {
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, 400)
+      .slice(0, 300)
   }
-  return (plainTextFromMarkdown(trimmed) || trimmed).slice(0, 400)
+  return (plainTextFromMarkdown(trimmed) || trimmed).slice(0, 300)
 }
 
 function summarizeSaveForAsk(save: Save, now: Date): string {
@@ -217,7 +291,7 @@ function summarizeSaveForAsk(save: Save, now: Date): string {
     return lines.join(' | ')
   }
 
-  const desc = (save.description || '').replace(/\s+/g, ' ').trim().slice(0, 300)
+  const desc = (save.description || '').replace(/\s+/g, ' ').trim().slice(0, 220)
   if (desc) lines.push(`description=${desc}`)
   return lines.join(' | ')
 }
@@ -227,7 +301,7 @@ export function buildAskPrompt(
   saves: readonly Save[],
   now = new Date(),
 ): string {
-  const eligible = filterAskEligibleSaves(saves, 10)
+  const eligible = filterAskEligibleSaves(saves, 8)
   const y = now.getFullYear()
   const m = String(now.getMonth() + 1).padStart(2, '0')
   const d = String(now.getDate()).padStart(2, '0')

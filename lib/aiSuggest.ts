@@ -155,7 +155,7 @@ export async function askTroveWeb(
   retrievedSaves: readonly Save[],
   userId?: string | null,
 ): Promise<AskTroveResult> {
-  const eligible = filterAskEligibleSaves(retrievedSaves, 10)
+  const eligible = filterAskEligibleSaves(retrievedSaves, 8)
   if (eligible.length === 0) {
     return {
       answer: "I couldn't find matching items in your library for that question.",
@@ -166,7 +166,7 @@ export async function askTroveWeb(
     system: ASK_TROVE_SYSTEM_PROMPT,
     user: buildAskPrompt(question, eligible),
     userId,
-    maxTokens: 420,
+    maxTokens: 320,
   })
   return parseAskResponse(raw, eligible)
 }
