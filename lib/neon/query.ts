@@ -270,6 +270,146 @@ export async function runQuery(
         )
         return { data: result.rows, error: null, count: result.rows.length }
       }
+      if (state.rpc.fn === 'mcp_resolve_token') {
+        const tokenHash = typeof args.p_token_hash === 'string' ? args.p_token_hash : ''
+        if (tokenHash.length < 32) return { data: [], error: null, count: 0 }
+        const result = await query(
+          `update public.trove_mcp_tokens
+           set last_used_at = now()
+           where token_hash = $1 and revoked_at is null
+           returning user_id, scopes`,
+          [tokenHash],
+        )
+        return { data: result.rows, error: null, count: result.rows.length }
+      }
+      if (state.rpc.fn === 'mcp_search_saves') {
+        if (!userId) return { data: null, error: { message: 'Not signed in' }, count: null }
+        const rawLimit = Number(args.p_limit ?? 20)
+        const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 20) : 20
+        const q = String(args.p_query ?? '').trim().slice(0, 200)
+        if (!q) {
+          const result = await query(
+            `select s.id, s.title, s.type, s.url, s.description, s.tags, s.collection_id, s.created_at
+             from public.saves s
+             where s.user_id = $1::uuid
+               and coalesce(s.is_vault, false) = false
+               and not exists (
+                 select 1 from public.collections c
+                 where c.id = s.collection_id and coalesce(c.is_vault, false) = true
+               )
+             order by s.created_at desc
+             limit $2`,
+            [userId, limit],
+          )
+          return { data: result.rows, error: null, count: result.rows.length }
+        }
+        const pattern = `%${q}%`
+        const result = await query(
+          `select s.id, s.title, s.type, s.url, s.description, s.tags, s.collection_id, s.created_at
+           from public.saves s
+           where s.user_id = $1::uuid
+             and coalesce(s.is_vault, false) = false
+             and not exists (
+               select 1 from public.collections c
+               where c.id = s.collection_id and coalesce(c.is_vault, false) = true
+             )
+             and (
+               s.title ilike $2
+               or coalesce(s.description, '') ilike $2
+               or coalesce(s.content, '') ilike $2
+               or coalesce(s.url, '') ilike $2
+               or coalesce(public.tags_to_text(s.tags), '') ilike $2
+             )
+           order by s.created_at desc
+           limit $3`,
+          [userId, pattern, limit],
+        )
+        return { data: result.rows, error: null, count: result.rows.length }
+      }
+      if (state.rpc.fn === 'mcp_get_save') {
+        if (!userId) return { data: null, error: { message: 'Not signed in' }, count: null }
+        const saveId = typeof args.p_save_id === 'string' ? args.p_save_id : ''
+        if (!/^[0-9a-f-]{36}$/i.test(saveId)) {
+          return { data: null, error: null, count: 0 }
+        }
+        const result = await query(
+          `select
+             s.id, s.title, s.type, s.url, s.description,
+             left(coalesce(s.content, ''), 8000) as content,
+             s.tags, s.collection_id, s.is_inbox, s.created_at, s.updated_at
+           from public.saves s
+           where s.id = $2::uuid
+             and s.user_id = $1::uuid
+             and coalesce(s.is_vault, false) = false
+             and not exists (
+               select 1 from public.collections c
+               where c.id = s.collection_id and coalesce(c.is_vault, false) = true
+             )
+           limit 1`,
+          [userId, saveId],
+        )
+        return { data: result.rows[0] ?? null, error: null, count: result.rows.length }
+      }
+      if (state.rpc.fn === 'mcp_list_collections') {
+        if (!userId) return { data: null, error: { message: 'Not signed in' }, count: null }
+        const result = await query(
+          `select
+             c.id,
+             c.name,
+             (
+               select count(*)::int
+               from public.saves s
+               where s.collection_id = c.id
+                 and s.user_id = $1::uuid
+                 and coalesce(s.is_vault, false) = false
+             ) as save_count
+           from public.collections c
+           where c.user_id = $1::uuid
+             and coalesce(c.is_vault, false) = false
+           order by c.name`,
+          [userId],
+        )
+        return { data: result.rows, error: null, count: result.rows.length }
+      }
+      if (state.rpc.fn === 'mcp_list_collection_saves') {
+        if (!userId) return { data: null, error: { message: 'Not signed in' }, count: null }
+        const collectionId = typeof args.p_collection_id === 'string' ? args.p_collection_id : ''
+        if (!/^[0-9a-f-]{36}$/i.test(collectionId)) {
+          return { data: [], error: null, count: 0 }
+        }
+        const rawLimit = Number(args.p_limit ?? 100)
+        const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 100
+        const result = await query(
+          `select s.id, s.title, s.type, s.url, s.description, s.tags, s.collection_id, s.created_at
+           from public.saves s
+           join public.collections c on c.id = s.collection_id
+           where s.user_id = $1::uuid
+             and s.collection_id = $2::uuid
+             and coalesce(s.is_vault, false) = false
+             and c.user_id = $1::uuid
+             and coalesce(c.is_vault, false) = false
+           order by s.created_at desc
+           limit $3`,
+          [userId, collectionId, limit],
+        )
+        return { data: result.rows, error: null, count: result.rows.length }
+      }
+      if (state.rpc.fn === 'mcp_list_reminders') {
+        if (!userId) return { data: null, error: { message: 'Not signed in' }, count: null }
+        const result = await query(
+          `select r.id, r.save_id, r.title, r.fire_at, r.event_at
+           from public.save_reminders r
+           join public.saves s on s.id = r.save_id
+           where r.user_id = $1::uuid
+             and r.deleted_at is null
+             and coalesce(s.is_vault, false) = false
+             and r.fire_at >= now() - interval '7 days'
+           order by r.fire_at
+           limit 20`,
+          [userId],
+        )
+        return { data: result.rows, error: null, count: result.rows.length }
+      }
       const params = names.map((name) => args[name])
       const holders = names.map((_, index) => `$${index + 1}`)
       const result = await query(

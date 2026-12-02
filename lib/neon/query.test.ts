@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { emptyState, scopedState, touchUpdatedAt, upsertOwnerGuard, whereSql } from './query'
+import { emptyState, runQuery, scopedState, touchUpdatedAt, upsertOwnerGuard, whereSql } from './query'
 
 test('touchUpdatedAt stamps saves and collections', () => {
   const stamped = touchUpdatedAt('saves', { title: 'x' })
@@ -39,4 +39,70 @@ test('an upsert can only overwrite the signed-in user row', () => {
   assert.equal(upsertOwnerGuard('profiles', 'id'), 'profiles.id = excluded.id')
   assert.equal(upsertOwnerGuard('saves', null), null)
   assert.equal(upsertOwnerGuard('collection_share_members', 'id'), null)
+})
+
+const TEST_USER = '11111111-1111-4111-8111-111111111111'
+const TEST_ITEM = '22222222-2222-4222-8222-222222222222'
+
+test('mcp_search_saves excludes vault rows and clamps limit', async () => {
+  let seenSql = ''
+  let seenParams: unknown[] | undefined
+  const res = await runQuery(
+    async (sql, params) => {
+      seenSql = sql
+      seenParams = params
+      return { rows: [{ id: TEST_ITEM }], rowCount: 1 }
+    },
+    { ...emptyState('saves'), rpc: { fn: 'mcp_search_saves', args: { p_query: 'neon', p_limit: 999 } } },
+    TEST_USER,
+  )
+  assert.equal(res.error, null)
+  assert.match(seenSql, /coalesce\(s\.is_vault, false\) = false/)
+  assert.deepEqual(seenParams, [TEST_USER, '%neon%', 20])
+})
+
+test('mcp_get_save returns single object or null and scopes to user + non-vault', async () => {
+  let seenSql = ''
+  const hit = await runQuery(
+    async (sql) => {
+      seenSql = sql
+      return { rows: [{ id: TEST_ITEM, title: 'Note' }], rowCount: 1 }
+    },
+    { ...emptyState('saves'), rpc: { fn: 'mcp_get_save', args: { p_save_id: TEST_ITEM } } },
+    TEST_USER,
+  )
+  assert.equal(hit.error, null)
+  assert.deepEqual(hit.data, { id: TEST_ITEM, title: 'Note' })
+  assert.match(seenSql, /coalesce\(s\.is_vault, false\) = false/)
+
+  const miss = await runQuery(
+    async () => ({ rows: [], rowCount: 0 }),
+    { ...emptyState('saves'), rpc: { fn: 'mcp_get_save', args: { p_save_id: TEST_ITEM } } },
+    TEST_USER,
+  )
+  assert.equal(miss.data, null)
+})
+
+test('mcp_list_collections, mcp_list_collection_saves, and mcp_list_reminders run inline SQL', async () => {
+  const calls: Array<{ sql: string; params: unknown[] | undefined }> = []
+  const fakeQuery = async (sql: string, params?: unknown[]) => {
+    calls.push({ sql, params })
+    return { rows: [], rowCount: 0 }
+  }
+
+  await runQuery(fakeQuery, { ...emptyState('saves'), rpc: { fn: 'mcp_list_collections', args: {} } }, TEST_USER)
+  await runQuery(
+    fakeQuery,
+    { ...emptyState('saves'), rpc: { fn: 'mcp_list_collection_saves', args: { p_collection_id: TEST_ITEM, p_limit: 500 } } },
+    TEST_USER,
+  )
+  await runQuery(fakeQuery, { ...emptyState('saves'), rpc: { fn: 'mcp_list_reminders', args: {} } }, TEST_USER)
+
+  assert.equal(calls.length, 3)
+  assert.match(calls[0]!.sql, /from public\.collections c/)
+  assert.deepEqual(calls[0]!.params, [TEST_USER])
+  assert.match(calls[1]!.sql, /join public\.collections c/)
+  assert.deepEqual(calls[1]!.params, [TEST_USER, TEST_ITEM, 100])
+  assert.match(calls[2]!.sql, /from public\.save_reminders r/)
+  assert.deepEqual(calls[2]!.params, [TEST_USER])
 })

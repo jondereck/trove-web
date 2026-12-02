@@ -7,11 +7,13 @@ export function NeonGoogleFinish({
   fromMobile,
   nonce,
   errorCode,
+  nextPath = '/',
 }: {
   authUrl: string
   fromMobile: boolean
   nonce: string
   errorCode: string
+  nextPath?: string
 }) {
   const [message, setMessage] = useState('Signing in…')
 
@@ -50,7 +52,7 @@ export function NeonGoogleFinish({
           window.location.replace(`trove://auth?token=${encodeURIComponent(body.token)}`)
           return
         }
-        window.location.replace('/')
+        window.location.replace(nextPath || '/')
       } catch {
         if (!cancelled) setMessage('Could not finish Google sign-in.')
       }
@@ -59,7 +61,7 @@ export function NeonGoogleFinish({
     return () => {
       cancelled = true
     }
-  }, [authUrl, errorCode, fromMobile, nonce])
+  }, [authUrl, errorCode, fromMobile, nextPath, nonce])
 
   return (
     <main className="grid min-h-screen place-items-center px-6 text-center text-sm text-neutral-600">

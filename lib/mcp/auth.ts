@@ -19,7 +19,10 @@ export async function resolveMcpUser(token: string | undefined): Promise<McpUser
     if (!isMcpToken(token)) return null
     const { neonPool } = await import('@/lib/neon/pool')
     const result = await neonPool().query(
-      'select user_id, scopes from public.mcp_resolve_token($1)',
+      `update public.trove_mcp_tokens
+       set last_used_at = now()
+       where token_hash = $1 and revoked_at is null
+       returning user_id, scopes`,
       [hashMcpToken(token)],
     )
     const row = result.rows[0] as { user_id?: string; scopes?: string[] } | undefined

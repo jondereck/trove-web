@@ -1,3 +1,4 @@
+import { safeNextPath } from '@/lib/auth/safeNext'
 import { neonAuthUrl } from '@/lib/neon/env'
 import { authOrigin } from '@/lib/neon/accounts'
 import { NeonGoogleFinish } from '@/components/NeonGoogleFinish'
@@ -5,7 +6,7 @@ import { NeonGoogleFinish } from '@/components/NeonGoogleFinish'
 export default async function NeonAuthPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; nonce?: string; error?: string }>
+  searchParams: Promise<{ from?: string; nonce?: string; error?: string; next?: string }>
 }) {
   const params = await searchParams
   return (
@@ -14,6 +15,7 @@ export default async function NeonAuthPage({
       fromMobile={params.from === 'mobile'}
       nonce={params.nonce ?? ''}
       errorCode={params.error ?? ''}
+      nextPath={safeNextPath(params.next) ?? '/'}
     />
   )
 }

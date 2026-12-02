@@ -116,11 +116,20 @@ export function createRemoteNeonClient(options: {
         void this.getSession().then((result) => callback('INITIAL_SESSION', result.data.session))
         return { data: { subscription: { unsubscribe() { listeners.delete(callback) } } } }
       },
-      async signInWithOAuth(input?: { provider?: string }) {
+      async signInWithOAuth(input?: { provider?: string; options?: { redirectTo?: string } }) {
         if (input?.provider && input.provider !== 'google') {
           return { data: { url: null }, error: { message: 'Use Google or email.' } }
         }
-        const response = await fetch(`${options.apiUrl}/api/auth/google`, { credentials: 'include' })
+        let nextParam = ''
+        if (input?.options?.redirectTo) {
+          try {
+            const next = new URL(input.options.redirectTo, 'http://trove.local').searchParams.get('next')
+            if (next) nextParam = `?next=${encodeURIComponent(next)}`
+          } catch {
+            // ignore malformed redirectTo
+          }
+        }
+        const response = await fetch(`${options.apiUrl}/api/auth/google${nextParam}`, { credentials: 'include' })
         const body = await response.json().catch(() => ({})) as { url?: string; error?: string }
         if (!response.ok || !body.url) {
           return { data: { url: null }, error: { message: body.error ?? 'Could not start Google sign-in.' } }

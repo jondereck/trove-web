@@ -1,6 +1,8 @@
 import { redirect } from 'next/navigation'
 import AppShell from '@/components/AppShell'
+import { isNeonDataBackend } from '@/lib/dataBackend'
 import { decideOAuthAuthorization } from '@/lib/mcp/oauthActions'
+import { getPendingAuthorization } from '@/lib/mcp/oauthServer'
 import { createClient } from '@/lib/supabase/server'
 import styles from '@/components/SettingsPage.module.css'
 
@@ -33,27 +35,50 @@ export default async function ConsentPage({
     redirect(`/?next=${encodeURIComponent(next)}`)
   }
 
-  const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(authorizationId)
-  if (error || !data) {
-    return (
-      <AppShell mode="cloud">
-        <p className={styles.subtitle}>{error?.message ?? 'This authorization request is no longer valid.'}</p>
-      </AppShell>
-    )
+  let clientName = ''
+  let redirectUri = ''
+  let userEmail = userData.user.email ?? ''
+  let scopeStr = ''
+
+  if (isNeonDataBackend()) {
+    const pending = await getPendingAuthorization(authorizationId)
+    if (!pending) {
+      return (
+        <AppShell mode="cloud">
+          <p className={styles.subtitle}>This authorization request is no longer valid.</p>
+        </AppShell>
+      )
+    }
+    clientName = pending.clientName
+    redirectUri = pending.redirectUri
+    scopeStr = pending.scope
+  } else {
+    const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(authorizationId)
+    if (error || !data) {
+      return (
+        <AppShell mode="cloud">
+          <p className={styles.subtitle}>{error?.message ?? 'This authorization request is no longer valid.'}</p>
+        </AppShell>
+      )
+    }
+
+    if (!('authorization_id' in data)) redirect(data.redirect_url)
+    clientName = data.client.name
+    redirectUri = data.redirect_uri
+    userEmail = data.user.email ?? userEmail
+    scopeStr = data.scope
   }
 
-  if (!('authorization_id' in data)) redirect(data.redirect_url)
-
-  const scopes = data.scope.split(' ').filter(Boolean)
+  const scopes = scopeStr.split(' ').filter(Boolean)
 
   return (
     <AppShell mode="cloud">
       <div className={styles.page}>
-        <h1 className={`serif ${styles.title}`}>Connect {data.client.name}</h1>
-        <p className={styles.subtitle}>{data.user.email}</p>
+        <h1 className={`serif ${styles.title}`}>Connect {clientName}</h1>
+        <p className={styles.subtitle}>{userEmail}</p>
         <section className={styles.card}>
           <p className={styles.cardDesc}>
-            {data.client.name} is asking to use your Trove account. It will be sent back to {data.redirect_uri}.
+            {clientName} is asking to use your Trove account. It will be sent back to {redirectUri}.
           </p>
           <ul className={styles.tokenList}>
             {scopes.map((scope) => (
