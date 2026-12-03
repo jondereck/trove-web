@@ -31,10 +31,11 @@ export default function RediscoverCard({
 }: Props) {
   const ageLabel = ageLabelForRediscover(save.created_at)
   const domain = saveHostname(save.url)
-  const sub = domain || save.description?.trim() || 'Unread in your library'
+  const fallbackSub = save.is_viewed === false ? 'Unread in your library' : 'From your library'
+  const sub = domain || save.description?.trim() || fallbackSub
 
   return (
-    <section className={styles.card} aria-label="Rediscover unread save">
+    <section className={styles.card} aria-label="Rediscover save">
       <div className={styles.topRow}>
         <div className={styles.kickerRow}>
           <Clock size={14} strokeWidth={2} aria-hidden />
@@ -46,7 +47,7 @@ export default function RediscoverCard({
               type="button"
               className={styles.iconBtn}
               onClick={onNext}
-              aria-label="Show another unread save"
+              aria-label="Show another save to rediscover"
               title="Show another"
             >
               <Shuffle size={14} strokeWidth={2} />

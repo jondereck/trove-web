@@ -20,6 +20,48 @@ function hashSeed(seed: string): number {
   return h >>> 0
 }
 
+/** Match mobile: unread first, then already-read saves as a fallback tier. */
+function splitRediscoverTiers(
+  saves: readonly Save[],
+  opts?: {
+    now?: Date
+    minAgeDays?: number
+    dismissedIds?: ReadonlySet<string>
+  },
+): { unread: Save[]; read: Save[] } {
+  const now = opts?.now ?? new Date()
+  const nowMs = now.getTime()
+  const minAgeDays = opts?.minAgeDays ?? DEFAULT_MIN_AGE_DAYS
+  const dismissedIds = opts?.dismissedIds
+
+  const eligibleUnread: Save[] = []
+  const eligibleRead: Save[] = []
+  for (const s of saves) {
+    if (s.is_vault || s.is_inbox !== false) continue
+    if (s.type === 'tracker') continue
+    if (dismissedIds?.has(s.id)) continue
+    const createdMs = Date.parse(s.created_at)
+    if (!Number.isFinite(createdMs)) continue
+    if (s.is_viewed === false) eligibleUnread.push(s)
+    else eligibleRead.push(s)
+  }
+
+  const filterByAge = (pool: Save[], days: number) => {
+    const cutoff = nowMs - days * DAY_MS
+    return pool
+      .filter(s => Date.parse(s.created_at) <= cutoff)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+  }
+
+  const resolveTier = (pool: Save[]) => {
+    const primary = filterByAge(pool, minAgeDays)
+    if (primary.length > 0 || opts?.minAgeDays !== undefined) return primary
+    return filterByAge(pool, FALLBACK_MIN_AGE_DAYS)
+  }
+
+  return { unread: resolveTier(eligibleUnread), read: resolveTier(eligibleRead) }
+}
+
 export function rediscoverCandidates(
   saves: readonly Save[],
   opts?: {
@@ -28,30 +70,8 @@ export function rediscoverCandidates(
     dismissedIds?: ReadonlySet<string>
   },
 ): Save[] {
-  const now = opts?.now ?? new Date()
-  const nowMs = now.getTime()
-  const minAgeDays = opts?.minAgeDays ?? DEFAULT_MIN_AGE_DAYS
-  const dismissedIds = opts?.dismissedIds
-
-  const eligible = saves.filter(s => {
-    if (s.is_vault || s.is_inbox !== false) return false
-    if (s.type === 'tracker') return false
-    if (s.is_viewed !== false) return false
-    if (dismissedIds?.has(s.id)) return false
-    const createdMs = Date.parse(s.created_at)
-    return Number.isFinite(createdMs)
-  })
-
-  const filterByAge = (days: number) => {
-    const cutoff = nowMs - days * DAY_MS
-    return eligible
-      .filter(s => Date.parse(s.created_at) <= cutoff)
-      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
-  }
-
-  const primary = filterByAge(minAgeDays)
-  if (primary.length > 0 || opts?.minAgeDays !== undefined) return primary
-  return filterByAge(FALLBACK_MIN_AGE_DAYS)
+  const { unread, read } = splitRediscoverTiers(saves, opts)
+  return [...unread, ...read]
 }
 
 export function pickRediscoverSave(
@@ -65,19 +85,29 @@ export function pickRediscoverSave(
   },
 ): { save: Save; totalCandidates: number } | null {
   const now = opts?.now ?? new Date()
-  const candidates = rediscoverCandidates(saves, {
+  const { unread, read } = splitRediscoverTiers(saves, {
     now,
     minAgeDays: opts?.minAgeDays,
     dismissedIds: opts?.dismissedIds,
   })
-  if (candidates.length === 0) return null
+  const totalCandidates = unread.length + read.length
+  if (totalCandidates === 0) return null
   const seed = opts?.daySeed ?? localDaySeed(now)
   const offset = Math.max(0, Math.floor(opts?.offset ?? 0))
-  const idx = (hashSeed(seed) + offset) % candidates.length
-  return {
-    save: candidates[idx]!,
-    totalCandidates: candidates.length,
+  const h = hashSeed(seed)
+
+  if (unread.length > 0) {
+    const cycle = offset % totalCandidates
+    if (cycle < unread.length) {
+      const idx = (h + cycle) % unread.length
+      return { save: unread[idx]!, totalCandidates }
+    }
+    const readIdx = (h + (cycle - unread.length)) % read.length
+    return { save: read[readIdx]!, totalCandidates }
   }
+
+  const idx = (h + offset) % read.length
+  return { save: read[idx]!, totalCandidates }
 }
 
 export function ageLabelForRediscover(createdAt: string, now = new Date()): string {
