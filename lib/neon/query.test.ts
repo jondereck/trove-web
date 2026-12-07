@@ -106,3 +106,18 @@ test('mcp_list_collections, mcp_list_collection_saves, and mcp_list_reminders ru
   assert.match(calls[2]!.sql, /from public\.save_reminders r/)
   assert.deepEqual(calls[2]!.params, [TEST_USER])
 })
+
+test('search_saves includes content and full description so trackers/notes never lose data', async () => {
+  let seenSql = ''
+  await runQuery(
+    async (sql) => {
+      seenSql = sql
+      return { rows: [], rowCount: 0 }
+    },
+    { ...emptyState('saves'), rpc: { fn: 'search_saves', args: { terms: ['flap'] } } },
+    TEST_USER,
+  )
+  assert.match(seenSql, /\bcontent\b/)
+  assert.match(seenSql, /\beditor_style\b/)
+  assert.doesNotMatch(seenSql, /left\(description/i)
+})

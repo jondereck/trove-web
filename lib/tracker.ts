@@ -400,6 +400,10 @@ export function addTimeInterval(from: Date, every: number, unit: TrackerTimeUnit
   return next
 }
 
+function endOfLocalDayMs(d: Date): number {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime()
+}
+
 export function computeNextDue(data: TrackerData, _now: Date = new Date()): TrackerNextDue | null {
   const rule = data.rule
   if (!rule) return null
@@ -415,17 +419,20 @@ export function computeNextDue(data: TrackerData, _now: Date = new Date()): Trac
   }
   const result: TrackerNextDue = { combine: rule.combine ?? 'first' }
   if (rule.time) {
+    const anchorMs = Date.parse(anchor.at)
+    const doneDayEndMs = Number.isFinite(anchorMs)
+      ? Math.max(anchorMs, endOfLocalDayMs(new Date(anchorMs)))
+      : anchorMs
     const chosen = rule.time.nextDueAt ? Date.parse(rule.time.nextDueAt) : NaN
-    if (Number.isFinite(chosen)) {
+    if (Number.isFinite(chosen) && (!Number.isFinite(doneDayEndMs) || chosen > doneDayEndMs)) {
       result.dueAt = new Date(chosen).toISOString()
     } else if (
       rule.time.scheduleMode === 'fixed'
       && rule.time.anchorAt
       && Number.isFinite(Date.parse(rule.time.anchorAt))
     ) {
-      const doneMs = Date.parse(anchor.at)
       let cursor = new Date(rule.time.anchorAt)
-      for (let i = 0; i < 500 && cursor.getTime() <= doneMs; i += 1) {
+      for (let i = 0; i < 500 && cursor.getTime() <= doneDayEndMs; i += 1) {
         cursor = nextDueFromIntervalTime(cursor, rule.time)
       }
       result.dueAt = cursor.toISOString()

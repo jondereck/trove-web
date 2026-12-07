@@ -466,4 +466,27 @@ describe('computeRecordGapStats', () => {
     assert.equal(stats.streak, 1)
     assert.equal(stats.onTimeRate, 50)
   })
+
+  it('advances fixed-schedule routine past the completed local day even when anchor clock is later', () => {
+    const anchor = new Date(2026, 11, 2, 22, 0, 0, 0)
+    const doneDec5Morning = new Date(2026, 11, 5, 8, 0, 0, 0)
+    const lateDec5 = new Date(2026, 11, 5, 22, 46, 0, 0)
+    const routine: TrackerData = {
+      type: 'routine',
+      rule: {
+        kind: 'interval',
+        time: {
+          every: 1,
+          unit: 'week',
+          anchorAt: anchor.toISOString(),
+          scheduleMode: 'fixed',
+          nextDueAt: new Date(2026, 11, 5, 22, 0, 0, 0).toISOString(),
+        },
+      },
+      records: [{ id: 'done-dec5', at: doneDec5Morning.toISOString(), label: 'Done' }],
+    }
+    const next = computeNextDue(routine, lateDec5)
+    assert.ok(next?.dueAt)
+    assert.notEqual(computeStatus(routine, lateDec5), 'overdue')
+  })
 })

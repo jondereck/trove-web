@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { Bookmark, ChevronRight, Clock, FileText, Shuffle, X } from 'lucide-react'
 import { ageLabelForRediscover } from '@/lib/rediscover'
+import { buildNoteCardChecklistPreview } from '@/lib/noteChecklistPreview'
+import { plainTextFromMarkdown } from '@/lib/saveCardLayout'
 import { saveDetailHref } from '@/lib/saveDetailCore'
 import type { Save } from '@/lib/types'
 import styles from './RediscoverCard.module.css'
@@ -23,6 +25,20 @@ function saveHostname(url?: string): string {
   }
 }
 
+function cleanRediscoverSnippet(save: Save): string {
+  const raw = (save.description?.trim() || (save.type === 'note' ? save.content?.trim() : '') || '').trim()
+  if (!raw) return ''
+  const checklist = buildNoteCardChecklistPreview(raw, 2)
+  if (checklist) {
+    const line = checklist.visible.map(v => v.text.trim()).filter(Boolean).join(' · ')
+    if (line) return line
+    if (checklist.tickedCount > 0) {
+      return `${checklist.tickedCount}/${checklist.totalCount} completed`
+    }
+  }
+  return plainTextFromMarkdown(raw).replace(/\s+/g, ' ').trim()
+}
+
 export default function RediscoverCard({
   save,
   totalCandidates,
@@ -32,7 +48,8 @@ export default function RediscoverCard({
   const ageLabel = ageLabelForRediscover(save.created_at)
   const domain = saveHostname(save.url)
   const fallbackSub = save.is_viewed === false ? 'Unread in your library' : 'From your library'
-  const sub = domain || save.description?.trim() || fallbackSub
+  const snippet = cleanRediscoverSnippet(save)
+  const sub = domain || snippet || fallbackSub
 
   return (
     <section className={styles.card} aria-label="Rediscover save">
