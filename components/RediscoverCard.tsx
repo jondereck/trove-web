@@ -49,7 +49,7 @@ export default function RediscoverCard({
   const domain = saveHostname(save.url)
   const fallbackSub = save.is_viewed === false ? 'Unread in your library' : 'From your library'
   const snippet = cleanRediscoverSnippet(save)
-  const sub = domain || snippet || fallbackSub
+  const sub = domain && snippet ? `${domain} · ${snippet}` : domain || snippet || fallbackSub
 
   return (
     <section className={styles.card} aria-label="Rediscover save">

@@ -19,12 +19,49 @@ export function hostnameOf(url: string): string {
 }
 
 function metaContent(html: string, key: string): string | undefined {
-  const pattern = new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]+content=["']([^"']+)["']`, 'i')
-  const swapped = new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${key}["']`, 'i')
-  return html.match(pattern)?.[1] ?? html.match(swapped)?.[1]
+  const pattern = new RegExp(`<meta\\b[^>]+(?:property|name)=(["'])${key}\\1[^>]+content=(["'])([\\s\\S]*?)\\2`, 'i')
+  const swapped = new RegExp(`<meta\\b[^>]+content=(["'])([\\s\\S]*?)\\1[^>]+(?:property|name)=(["'])${key}\\3`, 'i')
+  return html.match(pattern)?.[3] ?? html.match(swapped)?.[2]
+}
+
+function tagTitleContent(html: string): string | undefined {
+  const m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
+  return m?.[1]?.trim() || undefined
 }
 
 const PLATFORM_TITLE = /^([\s\S]+?)\s+on\s+(Instagram|Threads|Facebook):\s*["']([\s\S]+?)["']\s*$/
+
+const GENERIC_SOCIAL_TITLES = new Set([
+  'facebook',
+  'facebook.com',
+  'm.facebook.com',
+  'web.facebook.com',
+  'fb.watch',
+  'fb.com',
+  'instagram',
+  'instagram.com',
+  'threads',
+  'threads.net',
+  'tiktok',
+  'tiktok.com',
+  'vt.tiktok.com',
+  'vm.tiktok.com',
+  'm.tiktok.com',
+  'tiktok - make your day',
+  'log in or sign up to view',
+  'watch',
+  'reels',
+])
+
+export function isGenericPreviewTitle(title: string | undefined, host: string, siteName?: string): boolean {
+  const t = (title ?? '').trim().toLowerCase()
+  if (!t) return true
+  if (/^log ?in\b/.test(t) || /^sign ?up\b/.test(t)) return true
+  if (GENERIC_SOCIAL_TITLES.has(t)) return true
+  if (host && t === host.toLowerCase()) return true
+  if (siteName && t === siteName.trim().toLowerCase()) return true
+  return false
+}
 
 export function fieldsFromOEmbed(
   data: Record<string, unknown> | null,
@@ -55,6 +92,9 @@ function oEmbedTargets(url: string): { endpoint: string; siteName: string }[] {
   } catch {
     return []
   }
+  if (host.includes('tiktok')) {
+    return [{ endpoint: `https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`, siteName: 'TikTok' }]
+  }
   if (host.includes('instagram')) {
     return [{ endpoint: `https://api.instagram.com/oembed/?url=${encodeURIComponent(url)}`, siteName: 'Instagram' }]
   }
@@ -68,6 +108,32 @@ function oEmbedTargets(url: string): { endpoint: string; siteName: string }[] {
     ]
   }
   return []
+}
+
+async function resolveShortSocialUrl(url: string): Promise<string[]> {
+  let host = ''
+  try {
+    host = new URL(url).hostname.toLowerCase()
+  } catch {
+    return [url]
+  }
+  if (host !== 'vt.tiktok.com' && host !== 'vm.tiktok.com' && host !== 'fb.watch') {
+    return [url]
+  }
+  try {
+    const res = await fetch(url, {
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+        Accept: 'text/html',
+      },
+      signal: AbortSignal.timeout(2500),
+    })
+    if (res.url && res.url !== url) return [res.url, url]
+  } catch {
+    // keep original url
+  }
+  return [url]
 }
 
 async function readOEmbed(endpoint: string, url: string, siteName: string): Promise<OgPreview | null> {
@@ -86,22 +152,78 @@ async function readOEmbed(endpoint: string, url: string, siteName: string): Prom
 
 function useful(preview: OgPreview | null, host: string): preview is OgPreview {
   if (!preview?.title) return false
-  const title = preview.title.trim().toLowerCase()
-  if (!title || title === host.toLowerCase() || title === preview.siteName?.trim().toLowerCase()) return false
-  if (/^log ?in/.test(title)) return false
-  return true
+  return !isGenericPreviewTitle(preview.title, host, preview.siteName)
+}
+
+export function parseHtmlPreview(
+  html: string,
+  url: string,
+  host: string,
+  fallback?: OgPreview | null,
+): OgPreview {
+  const siteName =
+    decodeOgText(metaContent(html, 'og:site_name'))
+    ?? fallback?.siteName
+    ?? host
+  const rawHtmlTitle = decodeOgText(
+    metaContent(html, 'og:title')
+    ?? metaContent(html, 'twitter:title')
+    ?? tagTitleContent(html),
+  )
+  const rawHtmlDesc = decodeOgText(
+    metaContent(html, 'og:description')
+    ?? metaContent(html, 'twitter:description')
+    ?? metaContent(html, 'description'),
+  )
+  const rawHtmlImage = decodeOgText(
+    metaContent(html, 'og:image')
+    ?? metaContent(html, 'og:image:secure_url')
+    ?? metaContent(html, 'twitter:image'),
+  )
+
+  let htmlTitle = rawHtmlTitle
+  let htmlDesc = rawHtmlDesc
+  if (htmlTitle) {
+    const split = htmlTitle.match(PLATFORM_TITLE)
+    if (split) {
+      htmlTitle = split[1]?.trim() || htmlTitle
+      const quoted = split[3]?.trim()
+      if (quoted && !htmlDesc) htmlDesc = quoted
+    }
+  }
+
+  const htmlTitleUsable = !!htmlTitle && !isGenericPreviewTitle(htmlTitle, host, siteName)
+  const fallbackTitleUsable = useful(fallback ?? null, host)
+  const title = htmlTitleUsable
+    ? htmlTitle!
+    : fallbackTitleUsable
+      ? fallback!.title
+      : (htmlTitle || fallback?.title || host)
+  const rawDesc = (htmlDesc && !isGenericPreviewTitle(htmlDesc, host, siteName) ? htmlDesc : undefined)
+    ?? fallback?.description
+  const description = rawDesc && rawDesc.trim() !== title.trim() ? rawDesc.trim() : undefined
+
+  return {
+    url,
+    title,
+    description,
+    image: rawHtmlImage ?? fallback?.image,
+    siteName,
+  }
 }
 
 /** oEmbed in parallel, then one short HTML scrape. Never waits on a stalled Facebook socket. */
 export async function fetchLinkPreview(url: string): Promise<OgPreview> {
   const host = hostnameOf(url)
-  const targets = oEmbedTargets(url)
+  const candidates = await resolveShortSocialUrl(url)
+  const resolvedUrl = candidates[0] ?? url
+  const targets = oEmbedTargets(resolvedUrl)
   const oembeds = await Promise.all(targets.map(target => readOEmbed(target.endpoint, url, target.siteName)))
   const fromOembed = oembeds.find(item => useful(item, host)) ?? oembeds.find(item => item?.title || item?.image) ?? null
   if (fromOembed && useful(fromOembed, host) && fromOembed.image) return fromOembed
 
   try {
-    const response = await fetch(url, {
+    const response = await fetch(resolvedUrl, {
       headers: {
         'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
         Accept: 'text/html',
@@ -110,16 +232,7 @@ export async function fetchLinkPreview(url: string): Promise<OgPreview> {
       signal: AbortSignal.timeout(OG_PAGE_MS),
     })
     const html = await response.text()
-    const rawTitle = metaContent(html, 'og:title') ?? fromOembed?.title ?? host
-    const rawDescription = metaContent(html, 'og:description') ?? fromOembed?.description
-    const rawImage = metaContent(html, 'og:image') ?? fromOembed?.image
-    return {
-      url,
-      title: decodeOgText(rawTitle) ?? rawTitle,
-      description: decodeOgText(rawDescription),
-      image: decodeOgText(rawImage),
-      siteName: decodeOgText(metaContent(html, 'og:site_name')) ?? fromOembed?.siteName ?? host,
-    }
+    return parseHtmlPreview(html, url, host, fromOembed)
   } catch {
     return fromOembed ?? { url, title: host, siteName: host }
   }
