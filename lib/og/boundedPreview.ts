@@ -110,24 +110,47 @@ function oEmbedTargets(url: string): { endpoint: string; siteName: string }[] {
   return []
 }
 
+const SHORT_REDIRECT_HOSTS = new Set([
+  'vt.tiktok.com',
+  'vm.tiktok.com',
+  'fb.watch',
+  'share.google',
+  'search.app',
+  'g.co',
+  'goo.gl',
+  't.co',
+  'bit.ly',
+  'tinyurl.com',
+  'amzn.to',
+])
+
+const WEB_BROWSER_UA =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+const SOCIAL_CRAWLER_UA =
+  'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)'
+
+function isSocialHost(host: string): boolean {
+  return /facebook|fb\.com|fb\.watch|instagram|threads\.net|tiktok/.test(host)
+}
+
 async function resolveShortSocialUrl(url: string): Promise<string[]> {
   let host = ''
   try {
-    host = new URL(url).hostname.toLowerCase()
+    host = new URL(url).hostname.replace(/^www\./, '').toLowerCase()
   } catch {
     return [url]
   }
-  if (host !== 'vt.tiktok.com' && host !== 'vm.tiktok.com' && host !== 'fb.watch') {
+  if (!SHORT_REDIRECT_HOSTS.has(host)) {
     return [url]
   }
   try {
     const res = await fetch(url, {
       redirect: 'follow',
       headers: {
-        'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+        'User-Agent': isSocialHost(host) ? SOCIAL_CRAWLER_UA : WEB_BROWSER_UA,
         Accept: 'text/html',
       },
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(3000),
     })
     if (res.url && res.url !== url) return [res.url, url]
   } catch {
@@ -222,18 +245,21 @@ export async function fetchLinkPreview(url: string): Promise<OgPreview> {
   const fromOembed = oembeds.find(item => useful(item, host)) ?? oembeds.find(item => item?.title || item?.image) ?? null
   if (fromOembed && useful(fromOembed, host) && fromOembed.image) return fromOembed
 
+  const resolvedHost = hostnameOf(resolvedUrl)
   try {
     const response = await fetch(resolvedUrl, {
       headers: {
-        'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+        'User-Agent': isSocialHost(resolvedHost) ? SOCIAL_CRAWLER_UA : WEB_BROWSER_UA,
         Accept: 'text/html',
       },
       redirect: 'follow',
       signal: AbortSignal.timeout(OG_PAGE_MS),
     })
+    const finalUrl = response.url || resolvedUrl
+    const finalHost = hostnameOf(finalUrl)
     const html = await response.text()
-    return parseHtmlPreview(html, url, host, fromOembed)
+    return parseHtmlPreview(html, finalUrl, finalHost, fromOembed)
   } catch {
-    return fromOembed ?? { url, title: host, siteName: host }
+    return fromOembed ?? { url: resolvedUrl, title: resolvedHost, siteName: resolvedHost }
   }
 }
