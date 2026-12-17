@@ -3,7 +3,7 @@
  * Falls back to direct OpenAI when gateway env is unset (local/dev escape hatch).
  */
 
-const DEFAULT_CHAT_MODEL = 'gpt-5-mini'
+const DEFAULT_CHAT_MODEL = 'gpt-5-4-mini'
 
 export type AiChatBody = {
   system?: string
