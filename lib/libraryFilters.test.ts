@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { allSavesNewestFirst, partitionPinnedSaves, sortByPinnedThenCreated } from './libraryFilters'
+import { AUTO_FILED_WINDOW_MS } from './autoFiledFilter'
+import { allSavesNewestFirst, filterSavesByChip, partitionPinnedSaves, sortByPinnedThenCreated } from './libraryFilters'
 import type { Save } from './types'
 
 function save(id: string, pinned: boolean, createdAt: string): Save {
@@ -49,6 +50,25 @@ describe('partitionPinnedSaves', () => {
     assert.deepEqual(
       rest.map(s => s.id),
       ['a'],
+    )
+  })
+})
+
+describe('filterSavesByChip autofiled', () => {
+  it('keeps only saves auto-filed inside the 14-day window', () => {
+    const now = Date.now()
+    const recent = {
+      ...save('recent', false, '2026-12-01T00:00:00.000Z'),
+      auto_filed_at: new Date(now - AUTO_FILED_WINDOW_MS + 1000).toISOString(),
+    }
+    const stale = {
+      ...save('stale', false, '2026-11-01T00:00:00.000Z'),
+      auto_filed_at: new Date(now - AUTO_FILED_WINDOW_MS - 1000).toISOString(),
+    }
+    const missing = save('missing', false, '2026-12-02T00:00:00.000Z')
+    assert.deepEqual(
+      filterSavesByChip([recent, stale, missing], 'autofiled').map(s => s.id),
+      ['recent'],
     )
   })
 })

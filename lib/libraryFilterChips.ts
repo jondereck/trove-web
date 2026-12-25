@@ -10,6 +10,7 @@ export const LIBRARY_FILTER_CHIP_CATALOG: LibraryFilterChipDef[] = [
   { id: 'unread', label: 'Unread' },
   { id: 'fav', label: 'Favorites' },
   { id: 'reminders', label: 'Reminders' },
+  { id: 'autofiled', label: 'Auto-filed' },
   { id: 'link', label: 'Links' },
   { id: 'github', label: 'GitHub' },
   { id: 'docs', label: 'Docs' },

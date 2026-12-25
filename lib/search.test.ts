@@ -69,9 +69,15 @@ describe('searchMatch', () => {
 })
 
 describe('search local', () => {
-  it('filters inbox saves from search', () => {
+  it('filters inbox saves from library search', () => {
     const results = searchLocalSaves(saves, 'inbox')
     assert.equal(results.length, 0)
+  })
+
+  it('includes unsorted saves in global search', () => {
+    const results = searchLocalSaves(saves, 'inbox', 'global')
+    assert.equal(results.length, 1)
+    assert.equal(results[0]?.id, '3')
   })
 
   it('finds collections by name', () => {

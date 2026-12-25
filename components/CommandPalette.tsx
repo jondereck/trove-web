@@ -156,8 +156,8 @@ export default function CommandPalette({ mode }: { mode: SessionMode }) {
         try {
           const hits =
             mode === 'cloud'
-              ? await searchCloudSaves(createClient(), trimmed)
-              : searchLocalSaves(localPool, trimmed)
+              ? await searchCloudSaves(createClient(), trimmed, 'global')
+              : searchLocalSaves(localPool, trimmed, 'global')
           if (!cancelled) {
             setSaveHits(hits.filter(s => !s.is_vault).slice(0, 6))
           }
@@ -307,7 +307,9 @@ export default function CommandPalette({ mode }: { mode: SessionMode }) {
       id: `save-${s.id}`,
       group: 'Saves',
       title: s.title || 'Untitled save',
-      subtitle: s.type === 'tracker' ? 'Tracker' : s.url || s.description || s.type,
+      subtitle: s.is_inbox
+        ? 'Unsorted'
+        : s.type === 'tracker' ? 'Tracker' : s.url || s.description || s.type,
       icon: s.type === 'tracker' ? 'tracker' : s.type === 'note' ? 'note' : 'save',
       run: () => {
         close()

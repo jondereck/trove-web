@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { autoFiledSinceIso } from './autoFiledFilter'
 import { postgresUrlOrFilter } from './linkSource'
 import { listSaveIdsWithUpcomingReminders } from './libraryReminderFilter'
 import { ensureRemindersSynced } from './reminderSession'
@@ -11,6 +12,8 @@ import { canOpenCloudSaveDetail, excludeVaultSaves, filterLibrarySaves } from '.
 function applyLibraryFilter<T extends {
   eq: (col: string, val: unknown) => T
   or: (filters: string) => T
+  not: (col: string, op: string, val: unknown) => T
+  gte: (col: string, val: unknown) => T
 }>(
   query: T,
   filter: LibraryFilter,
@@ -18,6 +21,9 @@ function applyLibraryFilter<T extends {
   let q = query.eq('is_inbox', false)
   if (filter === 'unread') return q.eq('is_viewed', false)
   if (filter === 'fav') return q.eq('is_favorite', true)
+  if (filter === 'autofiled') {
+    return q.not('auto_filed_at', 'is', null).gte('auto_filed_at', autoFiledSinceIso())
+  }
   if (filter === 'reminders') return q
   if (filter === 'github' || filter === 'docs') return q.or(postgresUrlOrFilter(filter))
   if (filter !== 'all') return q.eq('type', filter)

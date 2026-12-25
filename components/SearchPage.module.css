@@ -58,6 +58,68 @@
   font-size: 14px;
 }
 
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -8px 0 16px;
+}
+
+.chip,
+.chipOn {
+  border: 1px solid var(--trove-border);
+  background: var(--trove-card);
+  color: var(--trove-text);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.chipOn {
+  background: var(--trove-text);
+  border-color: var(--trove-text);
+  color: #fff;
+}
+
+.pinBtn {
+  border: 1px solid var(--trove-border);
+  background: var(--trove-card);
+  color: var(--trove-text-sub);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+  margin-bottom: 16px;
+  cursor: pointer;
+}
+
+.pinList {
+  margin-bottom: 20px;
+}
+
+.pinLabel {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--trove-muted);
+  margin-bottom: 8px;
+}
+
+.pinChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.unpin {
+  border: none;
+  background: transparent;
+  color: var(--trove-muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+
 .section {
   margin-bottom: 24px;
 }

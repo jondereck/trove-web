@@ -1,3 +1,4 @@
+import { isRecentlyAutoFiled } from './autoFiledFilter'
 import { classifyLinkSource } from './linkSource'
 import { filterSavesByReminderIds, listSaveIdsWithUpcomingReminders } from './libraryReminderFilter'
 import type { LibraryFilter, Save } from './types'
@@ -39,6 +40,15 @@ export function filterSavesByChip(saves: Save[], filter: LibraryFilter): Save[] 
   if (filter === 'fav') return library.filter(s => s.is_favorite).sort(byPinnedThenCreated)
   if (filter === 'reminders') {
     return filterSavesByReminderIds(library, listSaveIdsWithUpcomingReminders()).sort(byPinnedThenCreated)
+  }
+  if (filter === 'autofiled') {
+    return library
+      .filter(s => isRecentlyAutoFiled(s))
+      .sort((a, b) => {
+        const ta = Date.parse(a.auto_filed_at ?? '') || 0
+        const tb = Date.parse(b.auto_filed_at ?? '') || 0
+        return tb - ta
+      })
   }
   if (filter === 'github' || filter === 'docs') {
     return library.filter(s => classifyLinkSource(s.url) === filter).sort(byPinnedThenCreated)

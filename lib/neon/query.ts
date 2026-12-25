@@ -236,7 +236,8 @@ export async function runQuery(
         if (!userId) return { data: null, error: { message: 'Not signed in' }, count: null }
         const columns = `id, user_id, url, title, description, type, content, editor_style,
           image_url, image_urls, collection_id, tags, is_inbox, created_at,
-          is_favorite, is_viewed, is_pinned, is_watched, watched_at, updated_at, is_vault`
+          is_favorite, is_viewed, is_pinned, is_watched, watched_at, updated_at, is_vault,
+          deleted_at, auto_filed_at`
         const terms = args.terms ?? []
         const result = await query(
           `select ${columns} from public.search_saves($1::uuid, $2::text[])`,

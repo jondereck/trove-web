@@ -36,7 +36,7 @@ export default function SaveRow({ save, fromFilter }: Props) {
       </div>
       <div className={styles.body}>
         <strong>{save.title}</strong>
-        <span>{saveSubtitle(save)}</span>
+        <span>{save.is_inbox ? `Unsorted · ${saveSubtitle(save)}` : saveSubtitle(save)}</span>
       </div>
       <time className={styles.date}>{formatSaveDate(save.created_at)}</time>
     </Link>

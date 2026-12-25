@@ -25,8 +25,38 @@ import {
   searchLocalCollections,
   searchLocalSaves,
 } from '@/lib/search'
+import { classifyLinkSource } from '@/lib/linkSource'
 import { useLibrarySaves } from '@/lib/useLibrarySaves'
+import {
+  getPinnedSearches,
+  isPinnedSearch,
+  pinSearch,
+  unpinSearch,
+  type PinnedSearch,
+} from '@/lib/pinnedSearches'
+import type { SaveType } from '@/lib/types'
 import styles from './SearchPage.module.css'
+
+type SearchFilter = 'all' | 'reminders' | SaveType | 'github' | 'docs'
+
+const SEARCH_FILTERS: { id: SearchFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'reminders', label: 'Reminders' },
+  { id: 'tracker', label: 'Trackers' },
+  { id: 'link', label: 'Links' },
+  { id: 'github', label: 'GitHub' },
+  { id: 'docs', label: 'Docs' },
+  { id: 'image', label: 'Images' },
+  { id: 'video', label: 'Videos' },
+  { id: 'note', label: 'Notes' },
+]
+
+function matchesSearchFilter(save: { type: string; url?: string; tags?: string[] }, filter: SearchFilter): boolean {
+  if (filter === 'all') return true
+  if (filter === 'github' || filter === 'docs') return classifyLinkSource(save.url) === filter
+  if (filter === 'reminders') return !!save.tags?.includes('reminder') || save.type === 'tracker'
+  return save.type === filter
+}
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value)
@@ -41,7 +71,23 @@ export default function SearchPage() {
   const { loading: sessionLoading, error: sessionError, saves, collections, mode, importFileName, firstName } =
     useLibrarySaves()
   const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<SearchFilter>('all')
+  const [userId, setUserId] = useState<string | null>(null)
+  const [pinned, setPinned] = useState<PinnedSearch[]>([])
   const debouncedQuery = useDebouncedValue(query, 250)
+
+  useEffect(() => {
+    if (mode !== 'cloud') {
+      setUserId(null)
+      setPinned(getPinnedSearches(null))
+      return
+    }
+    void createClient().auth.getUser().then(({ data }) => {
+      const id = data.user?.id ?? null
+      setUserId(id)
+      setPinned(getPinnedSearches(id))
+    })
+  }, [mode])
 
   useEffect(() => {
     const paramQ = new URLSearchParams(window.location.search).get('q')?.trim()
@@ -86,7 +132,7 @@ export default function SearchPage() {
         if (mode === 'cloud') {
           const supabase = createClient()
           const [saveResults, collectionResults] = await Promise.all([
-            searchCloudSaves(supabase, q),
+            searchCloudSaves(supabase, q, 'global'),
             searchCloudCollections(supabase, q),
           ])
           if (!cancelled) {
@@ -98,7 +144,7 @@ export default function SearchPage() {
         } else {
           if (!cancelled) {
             setResults({
-              saves: searchLocalSaves(saves, q),
+              saves: searchLocalSaves(saves, q, 'global'),
               collections: attachSaveCounts(
                 searchLocalCollections(collections, q),
                 saves,
@@ -123,8 +169,21 @@ export default function SearchPage() {
   }, [debouncedQuery, sessionLoading, mode, saves, collections])
 
   const hasQuery = query.trim().length > 0
+  const visibleSaves = results.saves.filter(save => matchesSearchFilter(save, filter))
   const showEmpty = hasQuery && !searchLoading && !searchError
-    && results.saves.length === 0 && results.collections.length === 0
+    && visibleSaves.length === 0 && results.collections.length === 0
+  const currentPin: PinnedSearch = { query: query.trim(), filter }
+  const currentPinned = isPinnedSearch(pinned, currentPin)
+
+  const applyPinned = (pin: PinnedSearch) => {
+    setQuery(pin.query)
+    setFilter((SEARCH_FILTERS.some(item => item.id === pin.filter) ? pin.filter : 'all') as SearchFilter)
+  }
+
+  const togglePin = () => {
+    if (!query.trim()) return
+    setPinned(currentPinned ? unpinSearch(userId, currentPin) : pinSearch(userId, currentPin))
+  }
 
   const dismissAsk = () => {
     askRequestRef.current += 1
@@ -161,7 +220,7 @@ export default function SearchPage() {
             wantsTracker && !localSeed.some(s => s.type === 'tracker')
           const [{ data: { user } }, termHits, trackerPage] = await Promise.all([
             supabase.auth.getUser(),
-            searchCloudSaves(supabase, primaryTerm).catch(() => []),
+            searchCloudSaves(supabase, primaryTerm, 'global').catch(() => []),
             needTrackerPage
               ? fetchCloudLibrarySavesPage(supabase, 0, 60, 'tracker').catch(() => null)
               : Promise.resolve(null),
@@ -219,6 +278,48 @@ export default function SearchPage() {
         <span className={styles.shortcut}>Ctrl+K</span>
       </label>
 
+      <div className={styles.chipRow}>
+        {SEARCH_FILTERS.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            className={filter === item.id ? styles.chipOn : styles.chip}
+            onClick={() => setFilter(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {hasQuery ? (
+        <button type="button" className={styles.pinBtn} onClick={togglePin}>
+          {currentPinned ? 'Unpin search' : 'Pin search'}
+        </button>
+      ) : null}
+
+      {!hasQuery && pinned.length > 0 ? (
+        <div className={styles.pinList}>
+          <p className={styles.pinLabel}>Pinned</p>
+          <div className={styles.chipRow}>
+            {pinned.map(pin => (
+              <span key={`${pin.query}-${pin.filter}`} className={styles.pinChip}>
+                <button type="button" className={styles.chip} onClick={() => applyPinned(pin)}>
+                  {pin.filter === 'all' ? pin.query : `${pin.query} · ${pin.filter}`}
+                </button>
+                <button
+                  type="button"
+                  className={styles.unpin}
+                  aria-label={`Unpin ${pin.query}`}
+                  onClick={() => setPinned(unpinSearch(userId, pin))}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {sessionError ? <p className={styles.error}>{sessionError}</p> : null}
       {searchError ? <p className={styles.error}>{searchError}</p> : null}
 
@@ -257,13 +358,13 @@ export default function SearchPage() {
         </section>
       ) : null}
 
-      {!searchLoading && results.saves.length > 0 ? (
+      {!searchLoading && visibleSaves.length > 0 ? (
         <section className={styles.section}>
-          <SaveList saves={results.saves} />
+          <SaveList saves={visibleSaves} />
         </section>
       ) : null}
 
-      {!hasQuery ? (
+      {!hasQuery && pinned.length === 0 ? (
         <p className={styles.prompt}>Type to search titles, tags, notes, and collection names.</p>
       ) : null}
     </AppShell>

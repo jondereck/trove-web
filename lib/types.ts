@@ -94,6 +94,7 @@ export type LibraryFilter =
   | 'unread'
   | 'fav'
   | 'reminders'
+  | 'autofiled'
   | SaveType
   | 'github'
   | 'docs'
@@ -125,6 +126,8 @@ export interface Save {
   reaction_count?: number
   created_at: string
   updated_at?: string
+  auto_filed_at?: string | null
+  deleted_at?: string | null
 }
 
 export type SaveUpdate = Omit<

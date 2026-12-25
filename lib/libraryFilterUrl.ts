@@ -5,6 +5,7 @@ const FILTERS: readonly LibraryFilter[] = [
   'unread',
   'fav',
   'reminders',
+  'autofiled',
   'link',
   'github',
   'docs',

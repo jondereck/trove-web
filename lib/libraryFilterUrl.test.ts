@@ -10,6 +10,7 @@ import {
 describe('libraryFilterUrl', () => {
   it('parses known filters and rejects junk', () => {
     assert.equal(parseLibraryFilterParam('tracker'), 'tracker')
+    assert.equal(parseLibraryFilterParam('autofiled'), 'autofiled')
     assert.equal(parseLibraryFilterParam('note'), 'note')
     assert.equal(parseLibraryFilterParam('nope'), null)
     assert.equal(parseLibraryFilterParam(null), null)

@@ -20,6 +20,7 @@ const STATUS_OPTIONS: MenuOption[] = [
   { id: 'unread', label: 'Unread' },
   { id: 'fav', label: 'Favorites' },
   { id: 'reminders', label: 'Reminders' },
+  { id: 'autofiled', label: 'Auto-filed' },
 ]
 
 const TYPE_OPTIONS: MenuOption[] = [
